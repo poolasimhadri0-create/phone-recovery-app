@@ -1,0 +1,351 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Crosshair,
+  ExternalLink,
+  History,
+  Navigation,
+  RefreshCw,
+  Smartphone,
+} from 'lucide-react';
+import {
+  CardListSkeleton,
+  EmptyState,
+  ErrorState,
+  LocationCard,
+  MapScreen,
+  PrimaryButton,
+  SecondaryButton,
+  StatusBadge,
+} from '../../core/components';
+import { AppShell } from '../../core/navigation/AppShell';
+import {
+  PERMISSION_STATE,
+  requestLocationPermissionExplicit,
+} from '../../core/permissions/permissionManager';
+import { hasLocalDevicePrivateKey } from '../../core/crypto/deviceCrypto';
+import { formatRelativeTime, LOCATION_FRESHNESS } from '../../data/models/umrnModels';
+import { getDeviceRepository } from '../../data/repositories';
+
+export function RecoverMapScreen() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedParam = searchParams.get('deviceId');
+
+  const [devices, setDevices] = useState([]);
+  const [selectedId, setSelectedId] = useState(selectedParam || '');
+  const [location, setLocation] = useState(null);
+  const [permissionNotice, setPermissionNotice] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [locating, setLocating] = useState(false);
+  const [networkError, setNetworkError] = useState('');
+
+  const selectedDevice = devices.find((d) => d.deviceId === selectedId) || devices[0] || null;
+
+  const loadDevicesAndLocation = useCallback(async () => {
+    setLoading(true);
+    setNetworkError('');
+    try {
+      const list = await getDeviceRepository().listDevices();
+      setDevices(list);
+
+      const target = list.find((d) => d.deviceId === selectedParam) || list[0];
+      if (target) {
+        setSelectedId(target.deviceId);
+        const lastLoc = await getDeviceRepository()
+          .getLastLocation(target.deviceId)
+          .catch(() => target.lastLocation || null);
+        setLocation(lastLoc);
+      }
+    } catch (err) {
+      setNetworkError(err?.message || 'Network failure while contacting UMRN location service.');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedParam]);
+
+  useEffect(() => {
+    loadDevicesAndLocation();
+  }, [loadDevicesAndLocation]);
+
+  const handleSelectDevice = async (deviceId) => {
+    setSelectedId(deviceId);
+    setSearchParams({ deviceId });
+    setNetworkError('');
+    setPermissionNotice('');
+    setRefreshing(true);
+    try {
+      const lastLoc = await getDeviceRepository().getLastLocation(deviceId);
+      setLocation(lastLoc);
+    } catch (err) {
+      setNetworkError(err?.message || 'Unable to fetch location for selected device.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleRefreshLocation = async () => {
+    if (!selectedDevice) return;
+    setRefreshing(true);
+    setNetworkError('');
+    try {
+      const fresh = await getDeviceRepository().getLastLocation(selectedDevice.deviceId);
+      setLocation(fresh);
+    } catch (err) {
+      setNetworkError(err?.message || 'Failed to refresh device location.');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleReviewPermission = async () => {
+    if (!selectedDevice) return;
+    setPermissionNotice('');
+    setNetworkError('');
+    setLocating(true);
+    try {
+      const res = await requestLocationPermissionExplicit();
+      if (res.state !== PERMISSION_STATE.GRANTED) {
+        setPermissionNotice(
+          'Browser blocked Location access. Click the tune/lock icon to the left of localhost:5173 in your address bar, set Location to Allow, and click Review Permissions again.'
+        );
+        return;
+      }
+
+      const repo = getDeviceRepository();
+      const updated = await repo.updatePermissions(selectedDevice.deviceId, {
+        locationGranted: true,
+        notificationsGranted: true,
+      });
+      setDevices((prev) => prev.map((d) => (d.deviceId === updated.deviceId ? updated : d)));
+
+      if (res.coords && hasLocalDevicePrivateKey(selectedDevice.deviceId)) {
+        const reported = await repo.reportLocation(selectedDevice.deviceId, res.coords);
+        setLocation(reported);
+      }
+    } catch (err) {
+      setNetworkError(err?.message || 'Could not update device location permissions.');
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const handleLocateMyPhone = async () => {
+    if (!selectedDevice) return;
+    setLocating(true);
+    setNetworkError('');
+    setPermissionNotice('');
+    try {
+      const repo = getDeviceRepository();
+      if (!selectedDevice.locationPermitted) {
+        await handleReviewPermission();
+        return;
+      }
+
+      // If this browser holds the enrolled device private key, capture explicit GPS/Wi-Fi & report signed update
+      if (hasLocalDevicePrivateKey(selectedDevice.deviceId)) {
+        const permRes = await requestLocationPermissionExplicit();
+        if (permRes.state === PERMISSION_STATE.GRANTED && permRes.coords) {
+          const reported = await repo.reportLocation(selectedDevice.deviceId, permRes.coords);
+          setLocation(reported);
+          setDevices((prev) =>
+            prev.map((d) =>
+              d.deviceId === selectedDevice.deviceId
+                ? { ...d, online: true, lastSeen: reported?.timestamp || new Date().toISOString() }
+                : d
+            )
+          );
+          return;
+        }
+        setPermissionNotice(
+          permRes.state === PERMISSION_STATE.SERVICES_DISABLED
+            ? `Location Services unavailable on this device (${permRes.message || 'turn ON Windows Settings -> Privacy & security -> Location'}).`
+            : 'Browser location permission is blocked. Click the tune/lock icon left of localhost:5173 and set Location to Allow.'
+        );
+        return;
+      }
+
+      const pingResult = await repo.requestRemoteLocate(selectedDevice.deviceId);
+      if (pingResult?.lastLocation) {
+        setLocation(pingResult.lastLocation);
+      } else {
+        const fresh = await repo.getLastLocation(selectedDevice.deviceId);
+        setLocation(fresh);
+      }
+
+      if (pingResult?.ping_dispatched) {
+        setPermissionNotice(pingResult.note);
+        // Poll once shortly after wake-up ping for fresh Android GPS arrival
+        setTimeout(async () => {
+          const updated = await repo.getLastLocation(selectedDevice.deviceId).catch(() => null);
+          if (updated) setLocation(updated);
+        }, 3000);
+      } else if (!pingResult?.lastLocation) {
+        setPermissionNotice(
+          pingResult?.note ||
+            `No location reported by "${selectedDevice.deviceName}" yet.`
+        );
+      }
+    } catch (err) {
+      setNetworkError(err?.message || 'Could not reach device location endpoint.');
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const hasCoords =
+    location && typeof location.latitude === 'number' && typeof location.longitude === 'number';
+  const directionsUrl = hasCoords
+    ? `https://www.google.com/maps/dir/?api=1&destination=${location.latitude},${location.longitude}`
+    : null;
+
+  return (
+    <AppShell title="Recover Device" subtitle="Interactive Satellite & Google Maps Recovery">
+      {loading ? (
+        <CardListSkeleton count={2} />
+      ) : networkError && devices.length === 0 ? (
+        <ErrorState title="Recovery screen unavailable" message={networkError} onRetry={loadDevicesAndLocation} />
+      ) : devices.length === 0 ? (
+        <EmptyState
+          icon={Smartphone}
+          title="No enrolled devices to locate"
+          description="Enroll a smartphone first so UMRN can display its verified live or last-known location."
+          actionLabel="Enroll Smartphone"
+          onAction={() => navigate('/enroll')}
+        />
+      ) : (
+        <div className="umrn-stack-md animate-fade-up">
+          {/* Device Selector */}
+          <div className="umrn-card" style={{ padding: 14 }}>
+            <div className="umrn-row-between umrn-wrap">
+              <div style={{ flex: 1, minWidth: 200 }}>
+                <label htmlFor="recover-device-select" className="umrn-field__label" style={{ display: 'block', marginBottom: 6 }}>
+                  Target Smartphone
+                </label>
+                <select
+                  id="recover-device-select"
+                  value={selectedDevice?.deviceId || ''}
+                  onChange={(e) => handleSelectDevice(e.target.value)}
+                  className="umrn-field__control"
+                  style={{ width: '100%' }}
+                >
+                  {devices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.deviceName} ({d.online ? 'Online' : 'Offline'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {selectedDevice && (
+                <div className="umrn-row" style={{ gap: 8 }}>
+                  <StatusBadge
+                    label={selectedDevice.online ? 'Online' : 'Offline'}
+                    tone={selectedDevice.online ? 'online' : 'offline'}
+                  />
+                  <StatusBadge
+                    label={
+                      location?.freshness === LOCATION_FRESHNESS.LIVE
+                        ? 'Live'
+                        : location?.freshness === LOCATION_FRESHNESS.UNAVAILABLE || !location
+                          ? 'Unavailable'
+                          : 'Last Known'
+                    }
+                    tone={
+                      location?.freshness === LOCATION_FRESHNESS.LIVE
+                        ? 'live'
+                        : location?.freshness === LOCATION_FRESHNESS.UNAVAILABLE || !location
+                          ? 'neutral'
+                          : 'stale'
+                    }
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {permissionNotice && (
+            <div
+              role="alert"
+              style={{
+                padding: '10px 14px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--status-warning-bg)',
+                border: '1px solid var(--status-warning-border)',
+                color: 'var(--status-warning)',
+                fontSize: '0.84rem',
+              }}
+            >
+              {permissionNotice}
+            </div>
+          )}
+
+          {/* Interactive Recovery Map */}
+          <MapScreen
+            location={location}
+            deviceName={selectedDevice?.deviceName}
+            permissionState={
+              selectedDevice && !selectedDevice.locationPermitted
+                ? PERMISSION_STATE.DENIED
+                : PERMISSION_STATE.GRANTED
+            }
+            networkError={networkError || null}
+            onRequestPermission={handleReviewPermission}
+            onRetry={handleRefreshLocation}
+          />
+
+          {/* Action Controls */}
+          <div className="umrn-grid-2">
+            <PrimaryButton icon={Crosshair} loading={locating} onClick={handleLocateMyPhone}>
+              Locate My Phone
+            </PrimaryButton>
+            <SecondaryButton icon={RefreshCw} loading={refreshing} onClick={handleRefreshLocation}>
+              Refresh Location
+            </SecondaryButton>
+          </div>
+
+          <div className="umrn-grid-2">
+            {directionsUrl ? (
+              <a
+                href={directionsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="umrn-btn umrn-btn--outline"
+              >
+                <Navigation size={17} aria-hidden="true" />
+                <span>Open Directions in Google Maps</span>
+                <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            ) : (
+              <SecondaryButton disabled icon={Navigation}>
+                Directions Unavailable
+              </SecondaryButton>
+            )}
+
+            {selectedDevice && (
+              <SecondaryButton
+                icon={History}
+                onClick={() => navigate(`/history/${selectedDevice.deviceId}`)}
+              >
+                Location History
+              </SecondaryButton>
+            )}
+          </div>
+
+          {/* Device & Location Telemetry Card */}
+          {selectedDevice && (
+            <section className="umrn-card umrn-stack-sm">
+              <div className="umrn-row-between">
+                <strong>{selectedDevice.deviceName}</strong>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  Last seen: {formatRelativeTime(selectedDevice.lastSeen)}
+                </span>
+              </div>
+              <LocationCard location={location} />
+            </section>
+          )}
+        </div>
+      )}
+    </AppShell>
+  );
+}

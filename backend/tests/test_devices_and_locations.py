@@ -1,0 +1,210 @@
+import base64
+from datetime import datetime, timedelta, timezone
+
+from tests.conftest import generate_ed25519_pem_pair
+
+
+def _register_user(client, token: str) -> str:
+    resp = client.post(
+        "/api/v1/auth/register",
+        json={"firebase_token": token, "accepted_terms": True},
+    )
+    assert resp.status_code == 201
+    return resp.json()["access_token"]
+
+
+def test_device_enrollment_rejects_private_key_and_enforces_ownership(client):
+    token_a = _register_user(client, "firebase-token-user-a")
+    token_b = _register_user(client, "firebase-token-user-b")
+    _, pub_pem = generate_ed25519_pem_pair()
+
+    # Reject private key material
+    bad_enroll = client.post(
+        "/api/v1/devices/enroll",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "device_name": "Pixel 9",
+            "public_key": "-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----",
+        },
+    )
+    assert bad_enroll.status_code == 422
+
+    # Valid Zero-IMEI enrollment
+    enroll = client.post(
+        "/api/v1/devices/enroll",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "device_name": "Pixel 9 Pro",
+            "platform": "Android",
+            "model": "Pixel 9 Pro",
+            "public_key": pub_pem,
+            "key_algorithm": "ED25519",
+        },
+    )
+    assert enroll.status_code == 201
+    device_id = enroll.json()["device_id"]
+
+    # Cross-account IDOR attempt by User B must be forbidden
+    cross_get = client.get(
+        f"/api/v1/devices/{device_id}",
+        headers={"Authorization": f"Bearer {token_b}"},
+    )
+    assert cross_get.status_code == 403
+
+    cross_loc = client.get(
+        f"/api/v1/devices/{device_id}/last-location",
+        headers={"Authorization": f"Bearer {token_b}"},
+    )
+    assert cross_loc.status_code == 403
+
+    # Cross-account permission update blocked, owner update succeeds
+    cross_perm = client.patch(
+        f"/api/v1/devices/{device_id}/permissions",
+        headers={"Authorization": f"Bearer {token_b}"},
+        json={"location_granted": True},
+    )
+    assert cross_perm.status_code == 403
+
+    own_perm = client.patch(
+        f"/api/v1/devices/{device_id}/permissions",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"location_granted": False, "notifications_granted": True},
+    )
+    assert own_perm.status_code == 200
+    assert own_perm.json()["location_permitted"] is False
+
+    hb = client.post(
+        f"/api/v1/devices/{device_id}/heartbeat",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert hb.status_code == 200
+    assert hb.json()["online"] is True
+
+
+def test_location_ingestion_validation_replay_freshness_and_lost_mode(client, db_session):
+    token_a = _register_user(client, "firebase-token-user-a")
+    priv_key, pub_pem = generate_ed25519_pem_pair()
+
+    enroll = client.post(
+        "/api/v1/devices/enroll",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "device_name": "Galaxy S24",
+            "public_key": pub_pem,
+            "key_algorithm": "ED25519",
+        },
+    )
+    device_id = enroll.json()["device_id"]
+
+    # Missing location must NOT fabricate coordinates
+    empty_loc = client.get(
+        f"/api/v1/devices/{device_id}/last-location",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert empty_loc.status_code == 200
+    assert empty_loc.json()["available"] is False
+
+    # Invalid coordinates rejected
+    bad_coords = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "latitude": 120.0,
+            "longitude": 78.0,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "source": "GPS",
+            "nonce": "nonce-bad-coords-1",
+        },
+    )
+    assert bad_coords.status_code == 422
+
+    # Signed live location ingestion
+    ts = datetime.now(timezone.utc)
+    lat, lng, nonce = 17.4435, 78.3772, "nonce-valid-001"
+    canonical = f"{device_id}:{lat:.6f}:{lng:.6f}:{int(ts.timestamp())}:{nonce}".encode("utf-8")
+    sig_b64 = base64.b64encode(priv_key.sign(canonical)).decode("utf-8")
+
+    ingest = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "latitude": lat,
+            "longitude": lng,
+            "accuracy": 10.5,
+            "timestamp": ts.isoformat(),
+            "source": "Fused GPS",
+            "nonce": nonce,
+            "signature_b64": sig_b64,
+        },
+    )
+    assert ingest.status_code == 201
+    body = ingest.json()
+    assert body["signature_verified"] is True
+    assert body["provenance_trust"] == "device_signed_verified"
+    assert body["freshness"] == "LIVE"
+    assert body["is_stale"] is False
+
+    # Replay with same nonce blocked
+    replay = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "latitude": lat,
+            "longitude": lng,
+            "timestamp": ts.isoformat(),
+            "source": "Fused GPS",
+            "nonce": nonce,
+            "signature_b64": sig_b64,
+        },
+    )
+    assert replay.status_code == 409
+
+    # Stale location ingestion (1 hour old)
+    stale_ts = datetime.now(timezone.utc) - timedelta(hours=1)
+    stale_ingest = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "latitude": 17.385,
+            "longitude": 78.4867,
+            "timestamp": stale_ts.isoformat(),
+            "source": "Cell",
+            "nonce": "nonce-stale-002",
+        },
+    )
+    assert stale_ingest.status_code == 201
+    assert stale_ingest.json()["freshness"] == "STALE"
+    assert stale_ingest.json()["is_stale"] is True
+
+    # Location history pagination
+    hist = client.get(
+        f"/api/v1/devices/{device_id}/location-history?page=1&page_size=1",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert hist.status_code == 200
+    assert hist.json()["total"] == 2
+    assert hist.json()["has_more"] is True
+
+    # Lost mode & cancellation
+    lm = client.post(
+        f"/api/v1/devices/{device_id}/lost-mode",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"lock_message": "Call owner", "duration_minutes": 30},
+    )
+    assert lm.status_code == 200
+    assert lm.json()["device"]["lost_mode_enabled"] is True
+
+    cancel = client.post(
+        f"/api/v1/devices/{device_id}/cancel-lost-mode",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert cancel.status_code == 200
+    assert cancel.json()["lost_mode_enabled"] is False
+
+    ping = client.post(
+        f"/api/v1/devices/{device_id}/locate-request",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert ping.status_code == 200
+    assert ping.json()["device_id"] == device_id
+    assert ping.json()["last_location"]["latitude"] == 17.385

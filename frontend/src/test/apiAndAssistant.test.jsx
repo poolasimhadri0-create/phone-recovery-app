@@ -1,0 +1,136 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
+import { apiClient, ApiError } from '../core/api/apiClient';
+import { tokenManager } from '../core/api/tokenManager';
+import {
+  PERMISSION_STATE,
+  queryLocationPermissionState,
+} from '../core/permissions/permissionManager';
+import { ThemeProvider } from '../core/theme/ThemeContext';
+import { AuthProvider } from '../features/auth/AuthContext';
+import { AiAssistantScreen } from '../features/assistant/AiAssistantScreen';
+import { normalizeDevice, normalizeLocation, normalizeSecurityEvent } from '../data/models/umrnModels';
+
+describe('API Integration, Permissions & AI Assistant Chat', () => {
+  it('normalizes exact FastAPI backend device, location, and security event payloads', () => {
+    const dev = normalizeDevice({
+      id: 'uuid-1',
+      device_id: 'UMRN-DEV-ABCD1234',
+      device_name: 'Pixel 9',
+      online: true,
+      last_seen_at: '2026-12-01T06:00:00Z',
+      lost_mode_enabled: false,
+      location_permitted: true,
+      last_location: {
+        device_id: 'UMRN-DEV-ABCD1234',
+        latitude: 17.4435,
+        longitude: 78.3772,
+        accuracy_meters: 10,
+        device_timestamp: '2026-12-01T06:00:00Z',
+        server_received_at: '2026-12-01T06:00:01Z',
+        source: 'GPS',
+        freshness: 'LIVE',
+        is_live: true,
+        is_stale: false,
+      },
+    });
+    expect(dev.deviceId).toBe('UMRN-DEV-ABCD1234');
+    expect(dev.deviceName).toBe('Pixel 9');
+    expect(dev.lastLocation.freshness).toBe('LIVE');
+    expect(normalizeLocation({ available: false })).toBeNull();
+
+    const evt = normalizeSecurityEvent({
+      id: 'evt-1',
+      event_type: 'LOST_MODE_EVENT',
+      severity: 'critical',
+      title: 'Lost Mode enabled',
+      description: 'Locked',
+      created_at: '2026-12-01T06:00:00Z',
+    });
+    expect(evt.type).toBe('LOST_MODE_EVENT');
+    expect(evt.timestamp).toBe('2026-12-01T06:00:00Z');
+  });
+  it('attaches Bearer token via auth interceptor and handles HTTP errors', async () => {
+    tokenManager.setSession({ accessToken: 'abc-jwt-token', user: { id: 'u1' } });
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({ devices: [] }),
+    });
+
+    const res = await apiClient.get('/api/v1/devices');
+    expect(res).toEqual({ devices: [] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/devices'),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: 'Bearer abc-jwt-token' }),
+      })
+    );
+
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      status: 400,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({ message: 'Bad request', code: 'BAD_INPUT' }),
+    });
+
+    await expect(apiClient.post('/api/v1/auth/register', {})).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it('reports permission states transparently', async () => {
+    const state = await queryLocationPermissionState();
+    expect(Object.values(PERMISSION_STATE)).toContain(state);
+  });
+
+  it('sends AI Assistant prompt to backend and shows retry on failure', async () => {
+    tokenManager.setSession({ accessToken: 'chat-token', user: { name: 'User', phone: '+919876543210' } });
+
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).includes('/api/v1/devices')) {
+        return {
+          ok: true,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ devices: [] }),
+        };
+      }
+      if (String(url).includes('/api/v1/assistant/chat')) {
+        return {
+          ok: false,
+          status: 503,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ message: 'Assistant service unreachable' }),
+        };
+      }
+      return {
+        ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({}),
+      };
+    });
+
+    render(
+      <ThemeProvider>
+        <AuthProvider>
+          <MemoryRouter initialEntries={['/assistant']}>
+            <AiAssistantScreen />
+          </MemoryRouter>
+        </AuthProvider>
+      </ThemeProvider>
+    );
+
+    const promptBtn = screen.getByRole('button', { name: 'Where is my lost phone?' });
+    fireEvent.click(promptBtn);
+
+    await waitFor(() => {
+      expect(screen.getAllByText('Where is my lost phone?').length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText(/Assistant service unreachable/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Retry/i })).toBeInTheDocument();
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/assistant/chat'),
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+});

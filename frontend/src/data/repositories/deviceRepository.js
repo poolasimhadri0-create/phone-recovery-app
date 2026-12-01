@@ -1,0 +1,127 @@
+import { apiClient } from '../../core/api/apiClient';
+import { API_ENDPOINTS } from '../../core/config/env';
+import {
+  bindEnrolledDevicePrivateKey,
+  generateDeviceEnrollmentKeypair,
+  signLocationPayload,
+} from '../../core/crypto/deviceCrypto';
+import { normalizeDevice, normalizeLocation } from '../models/umrnModels';
+
+function makeNonce() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `nonce-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export const prodDeviceRepository = {
+  async enrollDevice({ deviceName, platform, model, osVersion, permissions }) {
+    const { publicKeyPem, privateJwk } = await generateDeviceEnrollmentKeypair();
+
+    // Strictly omits IMEI per privacy & platform requirements; sends public key only
+    const payload = await apiClient.post(API_ENDPOINTS.DEVICES_ENROLL, {
+      device_name: deviceName,
+      platform: platform || 'Android',
+      model: model || 'Smartphone',
+      os_version: osVersion || '',
+      public_key: publicKeyPem,
+      key_algorithm: 'ECDSA_P256',
+      permissions: {
+        location_granted: Boolean(permissions?.locationGranted),
+        notifications_granted: Boolean(permissions?.notificationsGranted),
+        battery_permitted: false,
+      },
+    });
+
+    const normalized = normalizeDevice(payload?.device || payload);
+    bindEnrolledDevicePrivateKey(normalized.deviceId, privateJwk);
+    return normalized;
+  },
+
+  async listDevices() {
+    const payload = await apiClient.get(API_ENDPOINTS.DEVICES_LIST);
+    const items = Array.isArray(payload) ? payload : payload?.devices || [];
+    return items.map(normalizeDevice);
+  },
+
+  async getDevice(deviceId) {
+    const payload = await apiClient.get(API_ENDPOINTS.DEVICE_DETAIL(deviceId));
+    return normalizeDevice(payload?.device || payload);
+  },
+
+  async removeDevice(deviceId) {
+    return apiClient.delete(API_ENDPOINTS.DEVICE_DELETE(deviceId));
+  },
+
+  async updatePermissions(deviceId, { locationGranted, notificationsGranted = false, batteryPermitted = false }) {
+    const payload = await apiClient.patch(API_ENDPOINTS.DEVICE_PERMISSIONS(deviceId), {
+      location_granted: Boolean(locationGranted),
+      notifications_granted: Boolean(notificationsGranted),
+      battery_permitted: Boolean(batteryPermitted),
+    });
+    return normalizeDevice(payload?.device || payload);
+  },
+
+  async sendHeartbeat(deviceId) {
+    const payload = await apiClient.post(API_ENDPOINTS.DEVICE_HEARTBEAT(deviceId), {});
+    return normalizeDevice(payload?.device || payload);
+  },
+
+  async requestRemoteLocate(deviceId) {
+    const payload = await apiClient.post(API_ENDPOINTS.DEVICE_LOCATE_REQUEST(deviceId), {});
+    return {
+      ...payload,
+      lastLocation: payload?.last_location ? normalizeLocation(payload.last_location) : null,
+    };
+  },
+
+  async reportLocation(deviceId, locationData) {
+    const lat = Number(locationData.latitude);
+    const lng = Number(locationData.longitude);
+    const ts = locationData.timestamp || new Date().toISOString();
+    const tsEpoch = Math.floor(new Date(ts).getTime() / 1000);
+    const nonce = locationData.nonce || makeNonce();
+    const canonical = `${deviceId}:${lat.toFixed(6)}:${lng.toFixed(6)}:${tsEpoch}:${nonce}`;
+    const signatureB64 = await signLocationPayload(deviceId, canonical);
+
+    const payload = await apiClient.post(API_ENDPOINTS.DEVICE_LOCATION_UPDATE(deviceId), {
+      latitude: lat,
+      longitude: lng,
+      accuracy: locationData.accuracy_meters ?? locationData.accuracy ?? null,
+      timestamp: ts,
+      source: locationData.source || 'Browser Geolocation API',
+      nonce,
+      signature_b64: signatureB64 || undefined,
+    });
+    return normalizeLocation(payload?.location || payload);
+  },
+
+  async getLastLocation(deviceId) {
+    const payload = await apiClient.get(API_ENDPOINTS.DEVICE_LAST_LOCATION(deviceId));
+    if (!payload || payload.available === false) {
+      return null;
+    }
+    return normalizeLocation(payload?.location || payload);
+  },
+
+  async getLocationHistory(deviceId) {
+    const payload = await apiClient.get(API_ENDPOINTS.DEVICE_LOCATION_HISTORY(deviceId));
+    const items = Array.isArray(payload)
+      ? payload
+      : payload?.items || payload?.history || payload?.locations || [];
+    return items.map(normalizeLocation);
+  },
+
+  async enableLostMode(deviceId, { message, contactPhone } = {}) {
+    const payload = await apiClient.post(API_ENDPOINTS.DEVICE_LOST_MODE(deviceId), {
+      lock_message: message || 'This device is protected by UMRN Lost Mode.',
+      contact_phone: contactPhone || null,
+    });
+    return normalizeDevice(payload?.device || payload);
+  },
+
+  async cancelLostMode(deviceId) {
+    const payload = await apiClient.post(API_ENDPOINTS.DEVICE_CANCEL_LOST_MODE(deviceId), {});
+    return normalizeDevice(payload?.device || payload);
+  },
+};
