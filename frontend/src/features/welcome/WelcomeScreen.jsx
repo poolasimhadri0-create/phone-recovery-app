@@ -42,7 +42,7 @@ export function WelcomeScreen() {
           <div>
             <span className="umrn-welcome-pill">
               <Sparkles size={13} aria-hidden="true" />
-              UMRN Smart Recovery
+              Mobile Recovery • UMRN
             </span>
           </div>
 

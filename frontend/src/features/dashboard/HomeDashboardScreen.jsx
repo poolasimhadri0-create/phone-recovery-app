@@ -132,7 +132,7 @@ export function HomeDashboardScreen() {
 
   return (
     <AppShell
-      title="PHONE RECOVERY UMRN"
+      title="Mobile Recovery"
       subtitle="Global Smartphone Protection"
       rightAction={
         <SecondaryButton size="sm" icon={Plus} onClick={() => navigate('/enroll')}>

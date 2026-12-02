@@ -56,7 +56,7 @@ export function SplashScreen() {
           UMRN GLOBAL SECURITY
         </div>
         <h1 style={{ margin: '6px 0 6px', fontSize: '1.65rem', fontWeight: 800, letterSpacing: '-0.02em' }}>
-          PHONE RECOVERY UMRN
+          Mobile Recovery
         </h1>
         <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
           AI-Powered Smartphone Protection & Recovery

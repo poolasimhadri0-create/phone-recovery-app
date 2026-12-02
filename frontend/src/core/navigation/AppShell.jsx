@@ -16,7 +16,7 @@ export function ProtectedRoute({ children }) {
   return children || <Outlet />;
 }
 
-export function AppShell({ title = 'PHONE RECOVERY UMRN', subtitle, showBack = false, rightAction, children }) {
+export function AppShell({ title = 'Mobile Recovery', subtitle, showBack = false, rightAction, children }) {
   useEffect(() => {
     const pingLocalDevices = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
