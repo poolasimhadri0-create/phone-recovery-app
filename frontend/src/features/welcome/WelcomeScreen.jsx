@@ -140,7 +140,7 @@ export function WelcomeScreen() {
               }}
             >
               <Download size={16} aria-hidden="true" />
-              <span>Download Android App (.apk)</span>
+              <span>Mobile Recovery App</span>
             </a>
           )}
         </div>
