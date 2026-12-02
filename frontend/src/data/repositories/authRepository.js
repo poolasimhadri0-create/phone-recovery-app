@@ -6,6 +6,79 @@ import {
   sendFirebasePhoneOtp,
 } from '../../core/firebase/firebaseAuth';
 
+function requestOtpViaWebSocket(wsPath, payload, timeoutMs = 12000) {
+  if (typeof WebSocket === 'undefined') {
+    return Promise.reject(new Error('WS_UNSUPPORTED'));
+  }
+  const wsUrl = `${envConfig.wsBaseUrl}${wsPath}`;
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let ws;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
+      reject(new Error('WS_TIMEOUT'));
+    }, timeoutMs);
+
+    const finish = (fn, arg) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        ws?.close();
+      } catch {
+        // ignore
+      }
+      fn(arg);
+    };
+
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (err) {
+      finish(reject, err);
+      return;
+    }
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ action: 'request_otp', ...payload }));
+    };
+
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.status === 'sending') return;
+        if (data.status === 'sent') {
+          finish(resolve, data);
+          return;
+        }
+        if (data.status === 'error') {
+          const err = new Error(data.message || 'Could not send OTP.');
+          err.code = data.code || 'OTP_DELIVERY_FAILED';
+          err.isServerRejection = true;
+          finish(reject, err);
+        }
+      } catch {
+        finish(reject, new Error('Invalid WebSocket response from server.'));
+      }
+    };
+
+    ws.onerror = () => {
+      finish(reject, new Error('WS_CONNECTION_ERROR'));
+    };
+
+    ws.onclose = () => {
+      if (!settled) {
+        finish(reject, new Error('WS_CLOSED_EARLY'));
+      }
+    };
+  });
+}
+
 function normalizeUserPayload(rawUser, fallbackPhone) {
   if (!rawUser) return { phone: fallbackPhone };
   return {
@@ -19,13 +92,14 @@ function normalizeUserPayload(rawUser, fallbackPhone) {
 }
 
 export const prodAuthRepository = {
-  async register({ countryCode, mobileNumber, acceptedTerms, recaptchaContainerId = 'recaptcha-container' }) {
+  async register({ countryCode, mobileNumber, email, channel, acceptedTerms, recaptchaContainerId = 'recaptcha-container' }) {
     if (!acceptedTerms) {
       throw new Error('Please accept the Terms of Service and Privacy Policy.');
     }
     const phoneE164 = `${countryCode}${mobileNumber}`;
+    const activeChannel = channel || envConfig.otpChannel;
 
-    if (envConfig.otpChannel === 'dev') {
+    if (activeChannel === 'dev') {
       return apiClient.post(
         API_ENDPOINTS.AUTH_DEV_OTP_REQUEST,
         { phone_e164: phoneE164, accepted_terms: true },
@@ -33,22 +107,51 @@ export const prodAuthRepository = {
       );
     }
 
-    if (envConfig.otpChannel === 'whatsapp') {
-      return apiClient.post(
-        API_ENDPOINTS.AUTH_WHATSAPP_OTP_REQUEST,
-        { phone_e164: phoneE164, accepted_terms: true },
-        { skipAuth: true }
-      );
+    if (activeChannel === 'email') {
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      try {
+        return await requestOtpViaWebSocket(API_ENDPOINTS.AUTH_EMAIL_OTP_WS, {
+          phone_e164: phoneE164,
+          email: cleanEmail,
+        });
+      } catch (err) {
+        if (err?.isServerRejection) {
+          throw err;
+        }
+        return apiClient.post(
+          API_ENDPOINTS.AUTH_EMAIL_OTP_REQUEST,
+          { phone_e164: phoneE164, email: cleanEmail, accepted_terms: true },
+          { skipAuth: true }
+        );
+      }
+    }
+
+    if (activeChannel === 'whatsapp' || activeChannel === 'sms') {
+      try {
+        return await requestOtpViaWebSocket(API_ENDPOINTS.AUTH_WHATSAPP_OTP_WS, {
+          phone_e164: phoneE164,
+        });
+      } catch (err) {
+        if (err?.isServerRejection) {
+          throw err;
+        }
+        return apiClient.post(
+          API_ENDPOINTS.AUTH_WHATSAPP_OTP_REQUEST,
+          { phone_e164: phoneE164, accepted_terms: true },
+          { skipAuth: true }
+        );
+      }
     }
 
     return sendFirebasePhoneOtp(phoneE164, recaptchaContainerId);
   },
 
-  async verifyOtp({ countryCode, mobileNumber, otp, flow = 'login', challengeId, trustedDeviceLabel }) {
+  async verifyOtp({ countryCode, mobileNumber, email, channel, otp, flow = 'login', challengeId, trustedDeviceLabel }) {
     const phoneE164 = `${countryCode}${mobileNumber}`;
+    const activeChannel = channel || envConfig.otpChannel;
 
     let data;
-    if (envConfig.otpChannel === 'dev') {
+    if (activeChannel === 'dev') {
       data = await apiClient.post(
         API_ENDPOINTS.AUTH_DEV_OTP_VERIFY,
         {
@@ -59,7 +162,19 @@ export const prodAuthRepository = {
         },
         { skipAuth: true }
       );
-    } else if (envConfig.otpChannel === 'whatsapp') {
+    } else if (activeChannel === 'email') {
+      data = await apiClient.post(
+        API_ENDPOINTS.AUTH_EMAIL_OTP_VERIFY,
+        {
+          phone_e164: phoneE164,
+          email: String(email || '').trim().toLowerCase(),
+          otp,
+          challenge_id: challengeId,
+          accepted_terms: true,
+        },
+        { skipAuth: true }
+      );
+    } else if (activeChannel === 'whatsapp' || activeChannel === 'sms') {
       data = await apiClient.post(
         API_ENDPOINTS.AUTH_WHATSAPP_OTP_VERIFY,
         {

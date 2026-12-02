@@ -1,3 +1,5 @@
+import asyncio
+import json
 from urllib.parse import quote_plus
 
 import httpx
@@ -5,6 +7,7 @@ import httpx
 from app.core.config import get_settings
 from app.core.exceptions import ExternalServiceError
 from app.core.logging import get_logger
+from app.integrations.whatsapp.ws_gateway import whatsapp_ws_gateway
 
 logger = get_logger("umrn.integrations.whatsapp")
 
@@ -12,74 +15,55 @@ logger = get_logger("umrn.integrations.whatsapp")
 class WhatsAppOtpClient:
     """
     Sends real-time 6-digit OTP messages to a user's WhatsApp number via:
-      - local_gateway: Free self-hosted Baileys WhatsApp Web gateway (whatsapp-gateway/)
+      - websocket: In-process pure-Python WhatsApp WebSocket (piwapp + aiohttp)
       - green_api: Green-API Developer Instance (QR scan once, free tier)
       - meta_cloud: Official Meta WhatsApp Cloud API (Graph API v21.0)
       - twilio: Twilio WhatsApp API / Sandbox
       - callmebot: CallMeBot personal WhatsApp gateway
     """
 
-    def send_otp(self, *, phone_e164: str, otp_code: str) -> str:
-        settings = get_settings()
-        provider = (settings.whatsapp_provider or "none").strip().lower()
-        body_text = (
+    @staticmethod
+    def _build_otp_message(otp_code: str) -> str:
+        return (
             f"Your PHONE RECOVERY UMRN verification OTP is {otp_code}. "
             "Valid for 2 minutes. Do not share this code."
         )
 
-        if provider == "local_gateway":
-            return self._send_local_gateway(phone_e164=phone_e164, body_text=body_text)
+    def send_otp(self, *, phone_e164: str, otp_code: str) -> str:
+        settings = get_settings()
+        provider = (settings.whatsapp_provider or "none").strip().lower()
+        body_text = self._build_otp_message(otp_code)
+
+        if provider in ("websocket", "whatsapp_ws"):
+            whatsapp_ws_gateway.send_text_sync(phone_e164=phone_e164, message=body_text)
+            return "websocket"
+        if provider == "twilio_verify":
+            return self.start_twilio_verify(phone_e164=phone_e164)
+        if provider == "twilio_sms":
+            return self._send_twilio_sms(phone_e164=phone_e164, otp_code=otp_code, body_text=body_text)
         if provider == "green_api":
             return self._send_green_api(phone_e164=phone_e164, body_text=body_text)
         if provider == "meta_cloud":
             return self._send_meta_cloud(phone_e164=phone_e164, otp_code=otp_code, body_text=body_text)
         if provider == "twilio":
-            return self._send_twilio(phone_e164=phone_e164, body_text=body_text)
+            return self._send_twilio(phone_e164=phone_e164, otp_code=otp_code, body_text=body_text)
         if provider == "callmebot":
             return self._send_callmebot(phone_e164=phone_e164, body_text=body_text)
 
         raise ExternalServiceError(
-            "WhatsApp OTP gateway is not configured. Set WHATSAPP_PROVIDER (local_gateway, green_api, meta_cloud, twilio, or callmebot) and its settings in backend/.env.",
+            "WhatsApp OTP gateway is not configured. Set WHATSAPP_PROVIDER (websocket, green_api, meta_cloud, twilio, or callmebot) in backend/.env.",
             code="WHATSAPP_NOT_CONFIGURED",
         )
 
-    def _send_local_gateway(self, *, phone_e164: str, body_text: str) -> str:
+    async def send_otp_async(self, *, phone_e164: str, otp_code: str) -> str:
         settings = get_settings()
-        base_url = (settings.whatsapp_gateway_url or "http://127.0.0.1:3001").strip().rstrip("/")
-        token = settings.whatsapp_gateway_token.strip()
-        url = f"{base_url}/send-otp"
-        headers = {"Content-Type": "application/json"}
-        if token:
-            headers["X-Gateway-Token"] = token
-        payload = {"phone_e164": phone_e164, "message": body_text}
+        provider = (settings.whatsapp_provider or "none").strip().lower()
+        body_text = self._build_otp_message(otp_code)
 
-        try:
-            with httpx.Client(timeout=15.0) as client:
-                resp = client.post(url, headers=headers, json=payload)
-            if resp.status_code >= 400:
-                detail = resp.text[:300]
-                err_code = "WHATSAPP_DELIVERY_FAILED"
-                err_msg = f"Local WhatsApp gateway failed ({resp.status_code})."
-                try:
-                    data = resp.json()
-                    if data.get("message"):
-                        err_msg = data["message"]
-                    if data.get("code"):
-                        err_code = data["code"]
-                except Exception:
-                    pass
-                logger.warning("Local WhatsApp gateway failed (%s): %s", resp.status_code, detail)
-                raise ExternalServiceError(err_msg, code=err_code)
-            logger.info("Local WhatsApp gateway sent OTP to=%s", phone_e164)
-            return "local_gateway"
-        except ExternalServiceError:
-            raise
-        except Exception as exc:
-            logger.warning("Local WhatsApp gateway transport error: %s", type(exc).__name__)
-            raise ExternalServiceError(
-                "Local WhatsApp gateway is not running. Start it with 'npm start' inside whatsapp-gateway/ and scan the QR at http://127.0.0.1:3001/qr.",
-                code="WHATSAPP_DELIVERY_FAILED",
-            ) from exc
+        if provider in ("websocket", "whatsapp_ws"):
+            await whatsapp_ws_gateway.send_text_async(phone_e164=phone_e164, message=body_text)
+            return "websocket"
+        return await asyncio.to_thread(self.send_otp, phone_e164=phone_e164, otp_code=otp_code)
 
     def _send_green_api(self, *, phone_e164: str, body_text: str) -> str:
         settings = get_settings()
@@ -188,11 +172,12 @@ class WhatsAppOtpClient:
                 code="WHATSAPP_DELIVERY_FAILED",
             ) from exc
 
-    def _send_twilio(self, *, phone_e164: str, body_text: str) -> str:
+    def _send_twilio(self, *, phone_e164: str, otp_code: str, body_text: str) -> str:
         settings = get_settings()
         sid = settings.twilio_account_sid.strip()
         token = settings.twilio_auth_token.strip()
         from_number = settings.twilio_whatsapp_from.strip() or "+14155238886"
+        content_sid = settings.twilio_content_sid.strip()
         if not sid or not token:
             raise ExternalServiceError(
                 "Twilio WhatsApp requires TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN in backend/.env.",
@@ -202,19 +187,41 @@ class WhatsAppOtpClient:
         from_wa = from_number if from_number.startswith("whatsapp:") else f"whatsapp:{from_number}"
         to_wa = phone_e164 if phone_e164.startswith("whatsapp:") else f"whatsapp:{phone_e164}"
         url = f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json"
+        form_data = {"From": from_wa, "To": to_wa}
+        if content_sid:
+            form_data["ContentSid"] = content_sid
+            form_data["ContentVariables"] = json.dumps({"1": "UMRN", "2": otp_code})
+        else:
+            form_data["Body"] = body_text
+
         try:
             with httpx.Client(timeout=12.0) as client:
                 resp = client.post(
                     url,
                     auth=(sid, token),
-                    data={"From": from_wa, "To": to_wa, "Body": body_text},
+                    data=form_data,
                 )
             if resp.status_code >= 400:
-                logger.warning("Twilio WhatsApp failed (%s): %s", resp.status_code, resp.text[:300])
+                detail = resp.text[:300]
+                logger.warning("Twilio WhatsApp failed (%s): %s", resp.status_code, detail)
+                err_msg = f"Twilio WhatsApp delivery failed ({resp.status_code}). Ensure your WhatsApp number joined the Twilio Sandbox."
+                try:
+                    twilio_msg = resp.json().get("message")
+                    if twilio_msg:
+                        if "ContentSid" in twilio_msg:
+                            err_msg = (
+                                "Twilio: ContentSid Required — send 'join <sandbox-word>' from your WhatsApp to "
+                                "+14155238886 first, OR set TWILIO_CONTENT_SID (HX...) from Twilio Console in backend/.env."
+                            )
+                        else:
+                            err_msg = f"Twilio: {twilio_msg}"
+                except Exception:
+                    pass
                 raise ExternalServiceError(
-                    f"Twilio WhatsApp delivery failed ({resp.status_code}). Ensure your WhatsApp number joined the Twilio Sandbox.",
+                    err_msg,
                     code="WHATSAPP_DELIVERY_FAILED",
                 )
+            logger.info("Twilio WhatsApp accepted to=%s response=%s", to_wa, resp.text[:200])
             return "twilio"
         except ExternalServiceError:
             raise
@@ -224,6 +231,120 @@ class WhatsAppOtpClient:
                 "Unable to reach Twilio WhatsApp API.",
                 code="WHATSAPP_DELIVERY_FAILED",
             ) from exc
+
+    def _send_twilio_sms(self, *, phone_e164: str, otp_code: str, body_text: str) -> str:
+        settings = get_settings()
+        sid = settings.twilio_account_sid.strip()
+        token = settings.twilio_auth_token.strip()
+        from_number = settings.twilio_sms_from.strip() or "+17372212163"
+        content_sid = settings.twilio_content_sid.strip()
+        if not sid or not token:
+            raise ExternalServiceError(
+                "Twilio SMS requires TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN in backend/.env.",
+                code="WHATSAPP_NOT_CONFIGURED",
+            )
+
+        url = f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Messages.json"
+        form_data = {"From": from_number, "To": phone_e164}
+        if content_sid:
+            form_data["ContentSid"] = content_sid
+            form_data["ContentVariables"] = json.dumps({"1": "UMRN", "2": otp_code})
+        else:
+            form_data["Body"] = body_text
+
+        try:
+            with httpx.Client(timeout=12.0) as client:
+                resp = client.post(url, auth=(sid, token), data=form_data)
+            if resp.status_code >= 400:
+                detail = resp.text[:300]
+                logger.warning("Twilio SMS failed (%s): %s", resp.status_code, detail)
+                err_msg = f"Twilio SMS delivery failed ({resp.status_code}). Verify the recipient phone in Twilio Console."
+                try:
+                    twilio_msg = resp.json().get("message")
+                    if twilio_msg:
+                        err_msg = f"Twilio SMS: {twilio_msg}"
+                except Exception:
+                    pass
+                raise ExternalServiceError(err_msg, code="SMS_DELIVERY_FAILED")
+            logger.info("Twilio SMS accepted to=%s response=%s", phone_e164, resp.text[:200])
+            return "twilio_sms"
+        except ExternalServiceError:
+            raise
+        except Exception as exc:
+            logger.warning("Twilio SMS transport error: %s", type(exc).__name__)
+            raise ExternalServiceError(
+                "Unable to reach Twilio SMS API.",
+                code="SMS_DELIVERY_FAILED",
+            ) from exc
+
+    def start_twilio_verify(self, *, phone_e164: str, channel: str = "sms") -> str:
+        settings = get_settings()
+        sid = settings.twilio_account_sid.strip()
+        token = settings.twilio_auth_token.strip()
+        service_sid = settings.twilio_verify_service_sid.strip()
+        if not sid or not token or not service_sid:
+            raise ExternalServiceError(
+                "Twilio Verify requires TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_VERIFY_SERVICE_SID in backend/.env.",
+                code="WHATSAPP_NOT_CONFIGURED",
+            )
+
+        url = f"https://verify.twilio.com/v2/Services/{service_sid}/Verifications"
+        try:
+            with httpx.Client(timeout=12.0) as client:
+                resp = client.post(
+                    url,
+                    auth=(sid, token),
+                    data={"To": phone_e164, "Channel": channel},
+                )
+            if resp.status_code >= 400:
+                detail = resp.text[:300]
+                logger.warning("Twilio Verify start failed (%s): %s", resp.status_code, detail)
+                err_msg = f"Twilio Verify failed ({resp.status_code}). Verify the recipient phone in Twilio Console."
+                try:
+                    twilio_msg = resp.json().get("message")
+                    if twilio_msg:
+                        err_msg = f"Twilio Verify: {twilio_msg}"
+                except Exception:
+                    pass
+                raise ExternalServiceError(err_msg, code="SMS_DELIVERY_FAILED")
+            logger.info("Twilio Verify started to=%s channel=%s", phone_e164, channel)
+            return "twilio_verify"
+        except ExternalServiceError:
+            raise
+        except Exception as exc:
+            logger.warning("Twilio Verify transport error: %s", type(exc).__name__)
+            raise ExternalServiceError(
+                "Unable to reach Twilio Verify API.",
+                code="SMS_DELIVERY_FAILED",
+            ) from exc
+
+    def check_twilio_verify(self, *, phone_e164: str, code: str) -> bool:
+        settings = get_settings()
+        sid = settings.twilio_account_sid.strip()
+        token = settings.twilio_auth_token.strip()
+        service_sid = settings.twilio_verify_service_sid.strip()
+        if not sid or not token or not service_sid:
+            raise ExternalServiceError(
+                "Twilio Verify is not configured on this server.",
+                code="WHATSAPP_NOT_CONFIGURED",
+            )
+
+        url = f"https://verify.twilio.com/v2/Services/{service_sid}/VerificationCheck"
+        try:
+            with httpx.Client(timeout=12.0) as client:
+                resp = client.post(
+                    url,
+                    auth=(sid, token),
+                    data={"To": phone_e164, "Code": code},
+                )
+            if resp.status_code >= 400:
+                logger.warning("Twilio Verify check failed (%s): %s", resp.status_code, resp.text[:250])
+                return False
+            data = resp.json()
+            return data.get("status") == "approved" or bool(data.get("valid"))
+        except Exception as exc:
+            logger.warning("Twilio Verify check error: %s", type(exc).__name__)
+            return False
 
     def _send_callmebot(self, *, phone_e164: str, body_text: str) -> str:
         settings = get_settings()

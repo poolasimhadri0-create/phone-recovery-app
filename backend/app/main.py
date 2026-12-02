@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
 from app.integrations.aws.secrets import load_aws_secrets_into_env
+from app.integrations.whatsapp.ws_gateway import whatsapp_ws_gateway
 from app.middleware.correlation import CorrelationIdMiddleware
 
 
@@ -20,7 +21,15 @@ async def lifespan(_: FastAPI):
     if settings.aws_secrets_manager_secret_id:
         load_aws_secrets_into_env(settings.aws_secrets_manager_secret_id, settings.aws_region)
     configure_logging("DEBUG" if settings.debug else "INFO")
-    yield
+    ws_started = False
+    if (settings.whatsapp_provider or "").strip().lower() in ("websocket", "whatsapp_ws") and settings.whatsapp_ws_autoconnect:
+        await whatsapp_ws_gateway.start()
+        ws_started = True
+    try:
+        yield
+    finally:
+        if ws_started:
+            await whatsapp_ws_gateway.stop()
 
 
 def create_app() -> FastAPI:

@@ -1,11 +1,18 @@
-from fastapi import APIRouter, Depends, Request, status
+import asyncio
+import hmac
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.exceptions import UMRNException
 from app.core.rate_limit import rate_limiter
 from app.dependencies.auth import AuthContext, get_current_auth
+from app.integrations.whatsapp.ws_gateway import whatsapp_ws_gateway
 from app.schemas.auth import (
     AccountRecoveryRequest,
     FirebaseRegisterRequest,
@@ -96,6 +103,42 @@ class DevOtpVerifyPayload(BaseModel):
     accepted_terms: bool = True
 
 
+class EmailOtpRequestPayload(BaseModel):
+    phone_e164: str = Field(..., pattern=r"^\+[1-9]\d{6,14}$")
+    email: str = Field(..., min_length=5, max_length=254)
+    accepted_terms: bool = True
+
+
+class EmailOtpVerifyPayload(BaseModel):
+    phone_e164: str = Field(..., pattern=r"^\+[1-9]\d{6,14}$")
+    email: str = Field(..., min_length=5, max_length=254)
+    otp: str = Field(..., min_length=6, max_length=6)
+    challenge_id: str = Field(..., min_length=8)
+    accepted_terms: bool = True
+
+
+@router.post("/email-otp/request")
+def request_email_otp(req: EmailOtpRequestPayload, request: Request, db: Session = Depends(get_db)):
+    settings = get_settings()
+    rate_limiter.check_rate_limit(_client_key(request, "email_otp_req"), settings.rate_limit_auth_per_minute)
+    if not _EMAIL_RE.match(req.email.strip()):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Enter a valid email address.")
+    return AuthService(db).request_email_otp(phone_e164=req.phone_e164, email=req.email)
+
+
+@router.post("/email-otp/verify", response_model=TokenPairResponse)
+def verify_email_otp(req: EmailOtpVerifyPayload, request: Request, db: Session = Depends(get_db)):
+    settings = get_settings()
+    rate_limiter.check_rate_limit(_client_key(request, "email_otp_ver"), settings.rate_limit_auth_per_minute)
+    return AuthService(db).verify_email_otp(
+        phone_e164=req.phone_e164,
+        email=req.email,
+        otp=req.otp,
+        challenge_id=req.challenge_id,
+        accepted_terms=req.accepted_terms,
+    )
+
+
 @router.post("/whatsapp-otp/request")
 def request_whatsapp_otp(req: DevOtpRequestPayload, request: Request, db: Session = Depends(get_db)):
     settings = get_settings()
@@ -132,3 +175,214 @@ def verify_dev_otp(req: DevOtpVerifyPayload, request: Request, db: Session = Dep
         challenge_id=req.challenge_id,
         accepted_terms=req.accepted_terms,
     )
+
+
+_E164_RE = re.compile(r"^\+[1-9]\d{6,14}$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _is_qr_authorized(client_host: str | None, token: str | None) -> bool:
+    settings = get_settings()
+    admin_token = (settings.whatsapp_qr_admin_token or "").strip()
+    if admin_token:
+        return bool(token) and hmac.compare_digest(token.strip(), admin_token)
+    if settings.app_env != "production":
+        return True
+    return (client_host or "") in ("127.0.0.1", "::1", "localhost")
+
+
+@router.websocket("/whatsapp-otp/ws")
+async def whatsapp_otp_websocket(websocket: WebSocket, db: Session = Depends(get_db)):
+    await websocket.accept()
+    settings = get_settings()
+    client_host = websocket.client.host if websocket.client else "unknown"
+    try:
+        while True:
+            payload = await websocket.receive_json()
+            phone_e164 = str(payload.get("phone_e164") or "").strip()
+            if not _E164_RE.match(phone_e164):
+                await websocket.send_json(
+                    {
+                        "status": "error",
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid phone number format. Use E.164 format (e.g. +919876543210).",
+                    }
+                )
+                continue
+
+            try:
+                rate_limiter.check_rate_limit(
+                    f"auth:wa_otp_ws:{client_host}", settings.rate_limit_auth_per_minute
+                )
+                await websocket.send_json(
+                    {"status": "sending", "message": f"Sending OTP to {phone_e164} via WhatsApp..."}
+                )
+                result = await AuthService(db).request_whatsapp_otp_async(phone_e164=phone_e164)
+                await websocket.send_json({"status": "sent", **result})
+            except UMRNException as exc:
+                await websocket.send_json(
+                    {"status": "error", "code": exc.code, "message": exc.message}
+                )
+            except Exception as exc:
+                await websocket.send_json(
+                    {
+                        "status": "error",
+                        "code": "WHATSAPP_DELIVERY_FAILED",
+                        "message": f"Unable to send WhatsApp OTP: {type(exc).__name__}",
+                    }
+                )
+    except WebSocketDisconnect:
+        return
+
+
+@router.websocket("/email-otp/ws")
+async def email_otp_websocket(websocket: WebSocket, db: Session = Depends(get_db)):
+    await websocket.accept()
+    settings = get_settings()
+    client_host = websocket.client.host if websocket.client else "unknown"
+    try:
+        while True:
+            payload = await websocket.receive_json()
+            phone_e164 = str(payload.get("phone_e164") or "").strip()
+            email = str(payload.get("email") or "").strip()
+            if not _E164_RE.match(phone_e164):
+                await websocket.send_json(
+                    {
+                        "status": "error",
+                        "code": "VALIDATION_ERROR",
+                        "message": "Invalid phone number format. Use E.164 format (e.g. +919876543210).",
+                    }
+                )
+                continue
+            if not _EMAIL_RE.match(email):
+                await websocket.send_json(
+                    {
+                        "status": "error",
+                        "code": "VALIDATION_ERROR",
+                        "message": "Please enter a valid email address.",
+                    }
+                )
+                continue
+
+            try:
+                rate_limiter.check_rate_limit(
+                    f"auth:email_otp_ws:{client_host}", settings.rate_limit_auth_per_minute
+                )
+                await websocket.send_json(
+                    {"status": "sending", "message": f"Sending OTP to {email}..."}
+                )
+                result = await AuthService(db).request_email_otp_async(phone_e164=phone_e164, email=email)
+                await websocket.send_json({"status": "sent", **result})
+            except UMRNException as exc:
+                await websocket.send_json(
+                    {"status": "error", "code": exc.code, "message": exc.message}
+                )
+            except Exception as exc:
+                await websocket.send_json(
+                    {
+                        "status": "error",
+                        "code": "EMAIL_DELIVERY_FAILED",
+                        "message": f"Unable to send Email OTP: {type(exc).__name__}",
+                    }
+                )
+    except WebSocketDisconnect:
+        return
+
+
+@router.get("/whatsapp-qr", response_class=HTMLResponse)
+def whatsapp_qr_page(request: Request, token: str = ""):
+    client_host = request.client.host if request.client else None
+    if not _is_qr_authorized(client_host, token):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="QR setup is restricted to localhost/SSH tunnel or valid ?token= in production.",
+        )
+    token_param = f"?token={token}" if token else ""
+    html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>UMRN WhatsApp WebSocket Link</title>
+  <style>
+    body {{ font-family: system-ui, -apple-system, sans-serif; background: #0b1220; color: #f1f5f9; display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 16px; }}
+    .card {{ background: #111827; border: 1px solid #1f2937; border-radius: 16px; padding: 28px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 20px 50px rgba(0,0,0,0.45); }}
+    .badge {{ display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; margin-bottom: 14px; background: rgba(59,130,246,0.18); color: #60a5fa; }}
+    .ok {{ background: rgba(16,185,129,0.18); color: #34d399; }}
+    .err {{ background: rgba(239,68,68,0.18); color: #f87171; }}
+    img {{ background: #fff; padding: 12px; border-radius: 12px; margin: 12px auto; max-width: 280px; width: 100%; display: none; }}
+    p {{ color: #94a3b8; font-size: 14px; line-height: 1.5; }}
+    button {{ background: #2563eb; color: #fff; border: none; padding: 10px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; margin-top: 10px; }}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 style="margin-top:0;">UMRN WhatsApp WebSocket</h2>
+    <div id="badge" class="badge">Connecting...</div>
+    <p id="desc">Connecting to live WebSocket...</p>
+    <img id="qr" alt="WhatsApp QR Code" />
+    <p id="err" style="color:#f87171;font-size:12px;"></p>
+    <button id="resetBtn" onclick="resetSession()">Reset / New QR</button>
+  </div>
+  <script>
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(proto + '//' + location.host + '/api/v1/auth/whatsapp-qr/ws{token_param}');
+    const badge = document.getElementById('badge');
+    const desc = document.getElementById('desc');
+    const qr = document.getElementById('qr');
+    const err = document.getElementById('err');
+    ws.onmessage = (e) => {{
+      const s = JSON.parse(e.data);
+      err.textContent = s.last_error || '';
+      if (s.status === 'open') {{
+        badge.className = 'badge ok';
+        badge.textContent = 'Connected & Ready';
+        desc.textContent = 'Linked account: ' + (s.connected_jid || 'Authorized') + '. Users can now receive WhatsApp OTPs!';
+        qr.style.display = 'none';
+      }} else if (s.status === 'qr' && s.qr_data_url) {{
+        badge.className = 'badge';
+        badge.textContent = 'Scan QR Code';
+        desc.textContent = 'Open WhatsApp -> Linked Devices -> Link a Device and scan:';
+        qr.src = s.qr_data_url;
+        qr.style.display = 'block';
+      }} else {{
+        badge.className = 'badge';
+        badge.textContent = 'Status: ' + s.status;
+        desc.textContent = 'Connecting to WhatsApp WebSocket...';
+        qr.style.display = 'none';
+      }}
+    }};
+    async function resetSession() {{
+      await fetch('/api/v1/auth/whatsapp-qr/reset{token_param}', {{ method: 'POST' }});
+    }}
+  </script>
+</body>
+</html>"""
+    return HTMLResponse(content=html)
+
+
+@router.websocket("/whatsapp-qr/ws")
+async def whatsapp_qr_websocket(websocket: WebSocket, token: str = ""):
+    client_host = websocket.client.host if websocket.client else None
+    if not _is_qr_authorized(client_host, token):
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    queue = whatsapp_ws_gateway.subscribe()
+    try:
+        while True:
+            state = await queue.get()
+            await websocket.send_json(state)
+    except (WebSocketDisconnect, asyncio.CancelledError):
+        return
+    finally:
+        whatsapp_ws_gateway.unsubscribe(queue)
+
+
+@router.post("/whatsapp-qr/reset")
+async def whatsapp_qr_reset(request: Request, token: str = ""):
+    client_host = request.client.host if request.client else None
+    if not _is_qr_authorized(client_host, token):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+    await whatsapp_ws_gateway.reset_session()
+    return {"status": "resetting"}

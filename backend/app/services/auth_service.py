@@ -1,3 +1,5 @@
+import asyncio
+import json
 import secrets
 import time
 from datetime import timedelta
@@ -8,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.exceptions import AuthenticationError, AuthorizationError, ConflictError, ValidationError
 from app.core.logging import get_logger
+from app.core.rate_limit import rate_limiter
 from app.core.security import (
     create_access_token,
     create_refresh_token,
@@ -21,6 +24,7 @@ from app.core.security import (
     verify_device_public_key_signature,
     verify_salted_secret,
 )
+from app.integrations.email.email_client import email_otp_client
 from app.integrations.firebase.firebase_client import firebase_client
 from app.integrations.whatsapp.whatsapp_client import whatsapp_otp_client
 from app.repositories.security_repository import SecurityRepository
@@ -36,10 +40,53 @@ from app.services.notification_service import NotificationService
 
 logger = get_logger("umrn.services.auth")
 
-# Strictly in-memory store used ONLY when APP_ENV == "development" and ALLOW_UNVERIFIED_DEV_AUTH is True
-_DEV_OTP_STORE: dict[str, dict] = {}
-# In-memory store for real-time WhatsApp OTP challenges (120s TTL, max 5 attempts)
-_WHATSAPP_OTP_STORE: dict[str, dict] = {}
+class _OtpChallengeStore:
+    """Stores short-lived OTP challenges in Redis when available, with in-memory fallback."""
+
+    def __init__(self, prefix: str) -> None:
+        self.prefix = prefix
+        self._memory: dict[str, dict] = {}
+
+    def _redis_key(self, challenge_id: str) -> str:
+        return f"otp:{self.prefix}:{challenge_id}"
+
+    def set(self, challenge_id: str, payload: dict, ttl_seconds: int = 125) -> None:
+        redis_client = rate_limiter._get_redis()
+        if redis_client is not None:
+            try:
+                redis_client.set(self._redis_key(challenge_id), json.dumps(payload), ex=ttl_seconds)
+                return
+            except Exception:
+                pass
+        self._memory[challenge_id] = payload
+
+    def get(self, challenge_id: str) -> Optional[dict]:
+        redis_client = rate_limiter._get_redis()
+        if redis_client is not None:
+            try:
+                raw = redis_client.get(self._redis_key(challenge_id))
+                if raw:
+                    return json.loads(raw)
+            except Exception:
+                pass
+        return self._memory.get(challenge_id)
+
+    def pop(self, challenge_id: str) -> None:
+        redis_client = rate_limiter._get_redis()
+        if redis_client is not None:
+            try:
+                redis_client.delete(self._redis_key(challenge_id))
+            except Exception:
+                pass
+        self._memory.pop(challenge_id, None)
+
+
+# Strictly in-memory/Redis store used ONLY when APP_ENV == "development" and ALLOW_UNVERIFIED_DEV_AUTH is True
+_DEV_OTP_STORE = _OtpChallengeStore("dev")
+# Store for real-time WhatsApp / SMS OTP challenges (120s TTL, max 5 attempts)
+_WHATSAPP_OTP_STORE = _OtpChallengeStore("whatsapp")
+# Store for Email OTP challenges (120s TTL, max 5 attempts)
+_EMAIL_OTP_STORE = _OtpChallengeStore("email")
 
 
 class AuthService:
@@ -335,20 +382,24 @@ class AuthService:
                 code="DEV_AUTH_DISABLED",
             )
 
-    def _create_otp_challenge(self, store: dict[str, dict], *, phone_e164: str) -> tuple[str, str]:
+    def _create_otp_challenge(self, store: _OtpChallengeStore, *, phone_e164: str) -> tuple[str, str]:
         otp_code = f"{secrets.randbelow(900000) + 100000}"
         challenge_id = generate_uuid()
-        store[challenge_id] = {
-            "phone_e164": phone_e164,
-            "otp": otp_code,
-            "expires_at": time.time() + 120,
-            "attempts": 0,
-        }
+        store.set(
+            challenge_id,
+            {
+                "phone_e164": phone_e164,
+                "otp": otp_code,
+                "expires_at": time.time() + 120,
+                "attempts": 0,
+            },
+            ttl_seconds=125,
+        )
         return challenge_id, otp_code
 
     def _consume_otp_challenge(
         self,
-        store: dict[str, dict],
+        store: _OtpChallengeStore,
         *,
         phone_e164: str,
         otp: str,
@@ -363,18 +414,24 @@ class AuthService:
         if not entry or entry["phone_e164"] != phone_e164:
             raise AuthenticationError("Invalid OTP challenge.", code="INVALID_OTP_CHALLENGE")
         if time.time() > entry["expires_at"]:
-            store.pop(challenge_id, None)
+            store.pop(challenge_id)
             raise AuthenticationError("OTP has expired. Request a new code.", code="OTP_EXPIRED")
 
         entry["attempts"] += 1
         if entry["attempts"] > 5:
-            store.pop(challenge_id, None)
+            store.pop(challenge_id)
             raise AuthenticationError("Maximum OTP attempts exceeded.", code="OTP_ATTEMPTS_EXCEEDED")
 
-        if not secrets.compare_digest(otp.strip(), entry["otp"]):
+        remaining_ttl = max(5, int(entry["expires_at"] - time.time()))
+        store.set(challenge_id, entry, ttl_seconds=remaining_ttl)
+
+        if entry.get("mode") == "twilio_verify":
+            if not whatsapp_otp_client.check_twilio_verify(phone_e164=phone_e164, code=otp.strip()):
+                raise AuthenticationError("Invalid 6-digit OTP code.", code="INVALID_OTP")
+        elif not secrets.compare_digest(otp.strip(), entry["otp"]):
             raise AuthenticationError("Invalid 6-digit OTP code.", code="INVALID_OTP")
 
-        store.pop(challenge_id, None)
+        store.pop(challenge_id)
 
         user = self.users.get_by_phone(phone_e164)
         if user is None:
@@ -405,19 +462,51 @@ class AuthService:
         self.db.commit()
         return tokens
 
+    def _create_whatsapp_or_verify_challenge(self, *, phone_e164: str) -> tuple[str, str]:
+        provider_cfg = (self.settings.whatsapp_provider or "").strip().lower()
+        if provider_cfg == "twilio_verify":
+            challenge_id = generate_uuid()
+            _WHATSAPP_OTP_STORE.set(
+                challenge_id,
+                {
+                    "phone_e164": phone_e164,
+                    "mode": "twilio_verify",
+                    "expires_at": time.time() + 180,
+                    "attempts": 0,
+                },
+                ttl_seconds=185,
+            )
+            return challenge_id, "000000"
+        return self._create_otp_challenge(_WHATSAPP_OTP_STORE, phone_e164=phone_e164)
+
     def request_whatsapp_otp(self, *, phone_e164: str) -> dict:
-        challenge_id, otp_code = self._create_otp_challenge(_WHATSAPP_OTP_STORE, phone_e164=phone_e164)
+        challenge_id, otp_code = self._create_whatsapp_or_verify_challenge(phone_e164=phone_e164)
         try:
             provider = whatsapp_otp_client.send_otp(phone_e164=phone_e164, otp_code=otp_code)
         except Exception:
-            _WHATSAPP_OTP_STORE.pop(challenge_id, None)
+            _WHATSAPP_OTP_STORE.pop(challenge_id)
             raise
         logger.info("WHATSAPP_OTP_SENT challenge=%s provider=%s", challenge_id, provider)
         return {
             "challenge_id": challenge_id,
             "expires_in_seconds": 120,
             "provider": provider,
-            "message": f"WhatsApp verification OTP sent to {phone_e164}.",
+            "message": f"Verification OTP sent to {phone_e164}.",
+        }
+
+    async def request_whatsapp_otp_async(self, *, phone_e164: str) -> dict:
+        challenge_id, otp_code = self._create_whatsapp_or_verify_challenge(phone_e164=phone_e164)
+        try:
+            provider = await whatsapp_otp_client.send_otp_async(phone_e164=phone_e164, otp_code=otp_code)
+        except Exception:
+            _WHATSAPP_OTP_STORE.pop(challenge_id)
+            raise
+        logger.info("WHATSAPP_OTP_SENT_WS challenge=%s provider=%s", challenge_id, provider)
+        return {
+            "challenge_id": challenge_id,
+            "expires_in_seconds": 120,
+            "provider": provider,
+            "message": f"Verification OTP sent to {phone_e164}.",
         }
 
     def verify_whatsapp_otp(
@@ -438,6 +527,78 @@ class AuthService:
             event_title="Signed in via WhatsApp OTP",
             event_desc="Mobile ownership verified via WhatsApp OTP.",
             audit_action="AUTH_WHATSAPP_OTP_VERIFY",
+        )
+
+    def _create_email_otp_challenge(self, *, phone_e164: str, email: str) -> tuple[str, str]:
+        otp_code = f"{secrets.randbelow(900000) + 100000}"
+        challenge_id = generate_uuid()
+        _EMAIL_OTP_STORE.set(
+            challenge_id,
+            {
+                "phone_e164": phone_e164,
+                "email": email.strip().lower(),
+                "otp": otp_code,
+                "expires_at": time.time() + 120,
+                "attempts": 0,
+            },
+            ttl_seconds=125,
+        )
+        return challenge_id, otp_code
+
+    def request_email_otp(self, *, phone_e164: str, email: str) -> dict:
+        clean_email = email.strip().lower()
+        challenge_id, otp_code = self._create_email_otp_challenge(phone_e164=phone_e164, email=clean_email)
+        try:
+            provider = email_otp_client.send_otp(to_email=clean_email, otp_code=otp_code)
+        except Exception:
+            _EMAIL_OTP_STORE.pop(challenge_id)
+            raise
+        logger.info("EMAIL_OTP_SENT challenge=%s provider=%s", challenge_id, provider)
+        return {
+            "challenge_id": challenge_id,
+            "expires_in_seconds": 120,
+            "provider": provider,
+            "message": f"Verification OTP sent to {clean_email}.",
+        }
+
+    async def request_email_otp_async(self, *, phone_e164: str, email: str) -> dict:
+        clean_email = email.strip().lower()
+        challenge_id, otp_code = self._create_email_otp_challenge(phone_e164=phone_e164, email=clean_email)
+        try:
+            provider = await asyncio.to_thread(email_otp_client.send_otp, to_email=clean_email, otp_code=otp_code)
+        except Exception:
+            _EMAIL_OTP_STORE.pop(challenge_id)
+            raise
+        logger.info("EMAIL_OTP_SENT_WS challenge=%s provider=%s", challenge_id, provider)
+        return {
+            "challenge_id": challenge_id,
+            "expires_in_seconds": 120,
+            "provider": provider,
+            "message": f"Verification OTP sent to {clean_email}.",
+        }
+
+    def verify_email_otp(
+        self,
+        *,
+        phone_e164: str,
+        email: str,
+        otp: str,
+        challenge_id: str,
+        accepted_terms: bool = True,
+    ) -> TokenPairResponse:
+        entry = _EMAIL_OTP_STORE.get(challenge_id)
+        if not entry or entry.get("email") != email.strip().lower():
+            raise AuthenticationError("Invalid OTP challenge.", code="INVALID_OTP_CHALLENGE")
+        return self._consume_otp_challenge(
+            _EMAIL_OTP_STORE,
+            phone_e164=phone_e164,
+            otp=otp,
+            challenge_id=challenge_id,
+            accepted_terms=accepted_terms,
+            auth_method="email_otp",
+            event_title="Signed in via Email OTP",
+            event_desc=f"Verified via Email OTP ({email.strip().lower()}).",
+            audit_action="AUTH_EMAIL_OTP_VERIFY",
         )
 
     def request_dev_otp(self, *, phone_e164: str) -> dict:

@@ -238,21 +238,83 @@ def test_green_api_whatsapp_client_payload(monkeypatch):
     assert "654321" in calls[0][1]["message"]
 
 
-def test_local_gateway_whatsapp_client_payload(monkeypatch):
+def test_websocket_whatsapp_client_payload(monkeypatch):
+    from app.core.config import get_settings
+    from app.integrations.whatsapp.whatsapp_client import whatsapp_otp_client
+    from app.integrations.whatsapp.ws_gateway import whatsapp_ws_gateway
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "whatsapp_provider", "websocket")
+
+    calls = []
+
+    def fake_send_sync(*, phone_e164: str, message: str) -> str:
+        calls.append((phone_e164, message))
+        return "3EB0WS123"
+
+    monkeypatch.setattr(whatsapp_ws_gateway, "send_text_sync", fake_send_sync)
+    provider = whatsapp_otp_client.send_otp(phone_e164="+919000495107", otp_code="654321")
+    assert provider == "websocket"
+    assert calls[0][0] == "+919000495107"
+    assert "654321" in calls[0][1]
+
+
+def test_whatsapp_otp_websocket_endpoint_flow(client, monkeypatch):
+    from app.core.config import get_settings
+    from app.integrations.whatsapp.whatsapp_client import whatsapp_otp_client
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "whatsapp_provider", "websocket")
+
+    captured = {}
+
+    async def fake_send_async(*, phone_e164: str, otp_code: str) -> str:
+        captured["phone"] = phone_e164
+        captured["otp"] = otp_code
+        return "websocket"
+
+    monkeypatch.setattr(whatsapp_otp_client, "send_otp_async", fake_send_async)
+
+    with client.websocket_connect("/api/v1/auth/whatsapp-otp/ws") as ws:
+        ws.send_json({"action": "request_otp", "phone_e164": "+919876543210"})
+        msg1 = ws.receive_json()
+        assert msg1["status"] == "sending"
+        msg2 = ws.receive_json()
+        assert msg2["status"] == "sent"
+        assert msg2["provider"] == "websocket"
+        assert "otp" not in msg2
+        challenge_id = msg2["challenge_id"]
+
+    verified = client.post(
+        "/api/v1/auth/whatsapp-otp/verify",
+        json={
+            "phone_e164": "+919876543210",
+            "otp": captured["otp"],
+            "challenge_id": challenge_id,
+        },
+    )
+    assert verified.status_code == 200
+    assert verified.json()["user"]["unused_recovery_codes_count"] == 0
+
+
+def test_twilio_whatsapp_client_content_sid_payload(monkeypatch):
+    import json
     import httpx
     from app.core.config import get_settings
     from app.integrations.whatsapp.whatsapp_client import whatsapp_otp_client
 
     settings = get_settings()
-    monkeypatch.setattr(settings, "whatsapp_provider", "local_gateway")
-    monkeypatch.setattr(settings, "whatsapp_gateway_url", "http://127.0.0.1:3001")
-    monkeypatch.setattr(settings, "whatsapp_gateway_token", "gw-secret")
+    monkeypatch.setattr(settings, "whatsapp_provider", "twilio")
+    monkeypatch.setattr(settings, "twilio_account_sid", "AC123")
+    monkeypatch.setattr(settings, "twilio_auth_token", "tok123")
+    monkeypatch.setattr(settings, "twilio_whatsapp_from", "+14155238886")
+    monkeypatch.setattr(settings, "twilio_content_sid", "HX1234567890")
 
     calls = []
 
     class FakeResp:
-        status_code = 200
-        text = '{"ok":true,"message_id":"BAE5123"}'
+        status_code = 201
+        text = '{"sid":"SM123"}'
 
     class FakeClient:
         def __init__(self, timeout=None):
@@ -264,14 +326,144 @@ def test_local_gateway_whatsapp_client_payload(monkeypatch):
         def __exit__(self, *args):
             return False
 
-        def post(self, url, headers=None, json=None):
-            calls.append((url, headers, json))
+        def post(self, url, auth=None, data=None):
+            calls.append((url, auth, data))
             return FakeResp()
 
     monkeypatch.setattr(httpx, "Client", FakeClient)
     provider = whatsapp_otp_client.send_otp(phone_e164="+919000495107", otp_code="654321")
-    assert provider == "local_gateway"
-    assert calls[0][0] == "http://127.0.0.1:3001/send-otp"
-    assert calls[0][1]["X-Gateway-Token"] == "gw-secret"
-    assert calls[0][2]["phone_e164"] == "+919000495107"
-    assert "654321" in calls[0][2]["message"]
+    assert provider == "twilio"
+    assert calls[0][2]["From"] == "whatsapp:+14155238886"
+    assert calls[0][2]["To"] == "whatsapp:+919000495107"
+    assert calls[0][2]["ContentSid"] == "HX1234567890"
+    assert json.loads(calls[0][2]["ContentVariables"]) == {"1": "UMRN", "2": "654321"}
+
+
+def test_twilio_sms_and_email_otp_flows(client, monkeypatch):
+    import httpx
+    from app.core.config import get_settings
+    from app.integrations.email.email_client import email_otp_client
+    from app.integrations.whatsapp.whatsapp_client import whatsapp_otp_client
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "whatsapp_provider", "twilio_sms")
+    monkeypatch.setattr(settings, "twilio_account_sid", "AC123")
+    monkeypatch.setattr(settings, "twilio_auth_token", "tok123")
+    monkeypatch.setattr(settings, "twilio_sms_from", "+17372212163")
+    monkeypatch.setattr(settings, "twilio_content_sid", "")
+
+    sms_calls = []
+
+    class FakeResp:
+        status_code = 201
+        text = '{"sid":"SM_SMS_1"}'
+
+    class FakeClient:
+        def __init__(self, timeout=None):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, auth=None, data=None):
+            sms_calls.append(data)
+            return FakeResp()
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+    provider = whatsapp_otp_client.send_otp(phone_e164="+919000495107", otp_code="112233")
+    assert provider == "twilio_sms"
+    assert sms_calls[0]["From"] == "+17372212163"
+    assert sms_calls[0]["To"] == "+919000495107"
+    assert "112233" in sms_calls[0]["Body"]
+
+    captured_email = {}
+
+    def fake_email_send(*, to_email: str, otp_code: str) -> str:
+        captured_email["to"] = to_email
+        captured_email["otp"] = otp_code
+        return "smtp"
+
+    monkeypatch.setattr(email_otp_client, "send_otp", fake_email_send)
+    with client.websocket_connect("/api/v1/auth/email-otp/ws") as ws:
+        ws.send_json({"action": "request_otp", "phone_e164": "+919876543210", "email": "user@example.com"})
+        assert ws.receive_json()["status"] == "sending"
+        sent = ws.receive_json()
+        assert sent["status"] == "sent"
+        assert sent["provider"] == "smtp"
+        challenge_id = sent["challenge_id"]
+
+    verified = client.post(
+        "/api/v1/auth/email-otp/verify",
+        json={
+            "phone_e164": "+919876543210",
+            "email": "user@example.com",
+            "otp": captured_email["otp"],
+            "challenge_id": challenge_id,
+        },
+    )
+    assert verified.status_code == 200
+    assert "access_token" in verified.json()
+
+
+def test_twilio_verify_sms_flow(client, monkeypatch):
+    import httpx
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "whatsapp_provider", "twilio_verify")
+    monkeypatch.setattr(settings, "twilio_account_sid", "AC123")
+    monkeypatch.setattr(settings, "twilio_auth_token", "tok123")
+    monkeypatch.setattr(settings, "twilio_verify_service_sid", "VA123")
+
+    calls = []
+
+    class FakeResp:
+        def __init__(self, status_code: int, text: str, payload: dict):
+            self.status_code = status_code
+            self.text = text
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    class FakeClient:
+        def __init__(self, timeout=None):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, auth=None, data=None):
+            calls.append((url, data))
+            if url.endswith("/Verifications"):
+                return FakeResp(201, '{"status":"pending"}', {"status": "pending"})
+            return FakeResp(200, '{"status":"approved","valid":true}', {"status": "approved", "valid": True})
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+
+    with client.websocket_connect("/api/v1/auth/whatsapp-otp/ws") as ws:
+        ws.send_json({"action": "request_otp", "phone_e164": "+919876543210"})
+        assert ws.receive_json()["status"] == "sending"
+        sent = ws.receive_json()
+        assert sent["status"] == "sent"
+        assert sent["provider"] == "twilio_verify"
+        challenge_id = sent["challenge_id"]
+
+    verified = client.post(
+        "/api/v1/auth/whatsapp-otp/verify",
+        json={
+            "phone_e164": "+919876543210",
+            "otp": "654321",
+            "challenge_id": challenge_id,
+        },
+    )
+    assert verified.status_code == 200
+    assert "access_token" in verified.json()
+    assert calls[0][0].endswith("/VA123/Verifications")
+    assert calls[1][0].endswith("/VA123/VerificationCheck")

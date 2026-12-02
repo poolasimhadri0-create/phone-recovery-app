@@ -40,6 +40,9 @@ export function OtpVerifyScreen() {
   if (!pendingAuth) return null;
 
   const maskedPhone = `${pendingAuth.countryCode} ••••••${pendingAuth.mobileNumber.slice(-4)}`;
+  const destinationLabel = pendingAuth.channel === 'email' && pendingAuth.email
+    ? pendingAuth.email
+    : maskedPhone;
 
   const handleVerify = async (e) => {
     e.preventDefault();
@@ -59,6 +62,8 @@ export function OtpVerifyScreen() {
       const verifyRes = await getAuthRepository().verifyOtp({
         countryCode: pendingAuth.countryCode,
         mobileNumber: pendingAuth.mobileNumber,
+        email: pendingAuth.email,
+        channel: pendingAuth.channel,
         otp,
         flow: pendingAuth.flow,
         challengeId: pendingAuth.challengeId,
@@ -99,6 +104,8 @@ export function OtpVerifyScreen() {
       const res = await getAuthRepository().register({
         countryCode: pendingAuth.countryCode,
         mobileNumber: pendingAuth.mobileNumber,
+        email: pendingAuth.email,
+        channel: pendingAuth.channel,
         acceptedTerms: true,
       });
       setPendingAuth({
@@ -137,7 +144,7 @@ export function OtpVerifyScreen() {
             <div>
               <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>Verify OTP</h1>
               <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                Sent to <span className="mono">{maskedPhone}</span>
+                Sent to <span className="mono">{destinationLabel}</span>
               </p>
             </div>
           </div>

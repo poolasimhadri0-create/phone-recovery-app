@@ -42,10 +42,11 @@ class Settings(BaseSettings):
     # Must remain false in production; only for isolated local dev if explicitly configured
     allow_unverified_dev_auth: bool = False
 
-    # WhatsApp OTP Delivery (local_gateway | meta_cloud | twilio | callmebot | green_api | none)
-    whatsapp_provider: str = "none"
-    whatsapp_gateway_url: str = "http://127.0.0.1:3001"
-    whatsapp_gateway_token: str = ""
+    # WhatsApp / SMS OTP Delivery (websocket | twilio_sms | twilio | meta_cloud | green_api | callmebot | none)
+    whatsapp_provider: str = "websocket"
+    whatsapp_ws_session_dir: str = "whatsapp_session"
+    whatsapp_ws_autoconnect: bool = True
+    whatsapp_qr_admin_token: str = ""
     whatsapp_cloud_access_token: str = ""
     whatsapp_cloud_phone_number_id: str = ""
     whatsapp_cloud_template_name: str = ""
@@ -53,10 +54,22 @@ class Settings(BaseSettings):
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_whatsapp_from: str = "+14155238886"
+    twilio_sms_from: str = "+17372212163"
+    twilio_content_sid: str = ""
+    twilio_verify_service_sid: str = ""
     callmebot_api_key: str = ""
     green_api_url: str = "https://api.green-api.com"
     green_api_id_instance: str = ""
     green_api_token_instance: str = ""
+
+    # Email OTP Delivery (SMTP — works with Gmail App Password, SendGrid, AWS SES, etc.)
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
+    smtp_from_name: str = "PHONE RECOVERY UMRN"
+    smtp_use_tls: bool = True
 
     # AI Assistant
     ai_provider: str = "openai_compatible"

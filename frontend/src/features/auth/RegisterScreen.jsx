@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Phone, ShieldCheck } from 'lucide-react';
-import { PrimaryButton, TextInput } from '../../core/components';
+import { ArrowRight, Mail, Phone, ShieldCheck } from 'lucide-react';
+import { PrimaryButton, SecondaryButton, TextInput } from '../../core/components';
+import { envConfig } from '../../core/config/env';
 import { getAuthRepository } from '../../data/repositories';
 import { useAuth } from './AuthContext';
 import { COUNTRY_CODES, normalizePhoneDigits, validatePhoneNumber } from './countryCodes';
@@ -10,10 +11,14 @@ export function RegisterScreen() {
   const navigate = useNavigate();
   const { setPendingAuth } = useAuth();
 
+  const defaultChannel = envConfig.otpChannel === 'email' ? 'email' : envConfig.otpChannel;
+  const [channel, setChannel] = useState(defaultChannel);
   const [countryCode, setCountryCode] = useState('+91');
   const [mobileNumber, setMobileNumber] = useState('');
+  const [email, setEmail] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [fieldError, setFieldError] = useState('');
+  const [emailError, setEmailError] = useState('');
   const [serverError, setServerError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -26,25 +31,35 @@ export function RegisterScreen() {
       setFieldError(phoneValidation);
       return;
     }
+    const cleanEmail = email.trim().toLowerCase();
+    if (channel === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+      setEmailError('Enter a valid email address to receive OTP.');
+      return;
+    }
     if (!acceptedTerms) {
       setServerError('Please accept the Terms of Service and Privacy Policy to continue.');
       return;
     }
 
     setFieldError('');
+    setEmailError('');
     setLoading(true);
     try {
       const cleanNumber = normalizePhoneDigits(mobileNumber, countryCode);
       const res = await getAuthRepository().register({
         countryCode,
         mobileNumber: cleanNumber,
+        email: cleanEmail,
+        channel,
         acceptedTerms,
       });
 
       setPendingAuth({
         flow: 'register',
+        channel,
         countryCode,
         mobileNumber: cleanNumber,
+        email: cleanEmail,
         challengeId: res?.challenge_id || null,
         expiresInSeconds: res?.expires_in_seconds || 120,
         infoMessage: res?.message || null,
@@ -84,6 +99,34 @@ export function RegisterScreen() {
         </div>
 
         <form onSubmit={handleSubmit} className="umrn-stack-md" noValidate>
+          <div className="umrn-row" style={{ gap: 8 }}>
+            <SecondaryButton
+              type="button"
+              size="sm"
+              outline={channel === 'email'}
+              onClick={() => {
+                setChannel('email');
+                setServerError('');
+              }}
+              style={{ flex: 1 }}
+            >
+              Email OTP
+            </SecondaryButton>
+            <SecondaryButton
+              type="button"
+              size="sm"
+              outline={channel !== 'email'}
+              onClick={() => {
+                setChannel(envConfig.otpChannel === 'email' ? 'sms' : envConfig.otpChannel);
+                setEmailError('');
+                setServerError('');
+              }}
+              style={{ flex: 1 }}
+            >
+              SMS / WhatsApp OTP
+            </SecondaryButton>
+          </div>
+
           <div className="umrn-field">
             <label htmlFor="reg-country" className="umrn-field__label">
               Country / Region *
@@ -120,6 +163,25 @@ export function RegisterScreen() {
             error={fieldError}
             hint="Used to verify ownership and recover access from another smartphone."
           />
+
+          {channel === 'email' && (
+            <TextInput
+              label="Email Address (for OTP)"
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              placeholder="you@gmail.com"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (emailError) setEmailError('');
+              }}
+              prefix={<Mail size={16} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />}
+              error={emailError}
+              hint="Your 6-digit verification code will be sent to this email inbox."
+            />
+          )}
 
           <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: '0.84rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
             <input

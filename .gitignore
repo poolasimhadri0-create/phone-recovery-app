@@ -9,11 +9,13 @@ backend/.venv/
 *.py[cod]
 .pytest_cache/
 
-# Node / Frontend / WhatsApp Gateway
+# Node / Frontend
 frontend/node_modules/
 frontend/dist/
-whatsapp-gateway/node_modules/
-whatsapp-gateway/auth_info/
+
+# WhatsApp Session DB
+backend/whatsapp_session/
+backend/whatsapp_session.sqlite3*
 
 # OS / IDE
 .DS_Store

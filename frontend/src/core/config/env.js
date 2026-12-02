@@ -8,6 +8,12 @@ export const envConfig = {
     const raw = import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000';
     return raw.replace(/\/+$/, '');
   },
+  get wsBaseUrl() {
+    const base = this.apiBaseUrl;
+    if (base.startsWith('https://')) return `wss://${base.slice('https://'.length)}`;
+    if (base.startsWith('http://')) return `ws://${base.slice('http://'.length)}`;
+    return base;
+  },
   get googleMapsApiKey() {
     return import.meta.env?.VITE_GOOGLE_MAPS_API_KEY || '';
   },
@@ -23,7 +29,7 @@ export const envConfig = {
   get otpChannel() {
     if (this.useDevOtpAuth) return 'dev';
     const raw = String(import.meta.env?.VITE_OTP_CHANNEL || 'whatsapp').toLowerCase();
-    return ['whatsapp', 'firebase', 'dev'].includes(raw) ? raw : 'whatsapp';
+    return ['email', 'sms', 'whatsapp', 'firebase', 'dev'].includes(raw) ? raw : 'whatsapp';
   },
   get firebaseConfig() {
     return {
@@ -49,6 +55,10 @@ export const API_ENDPOINTS = {
   AUTH_DEV_OTP_VERIFY: '/api/v1/auth/dev-otp/verify',
   AUTH_WHATSAPP_OTP_REQUEST: '/api/v1/auth/whatsapp-otp/request',
   AUTH_WHATSAPP_OTP_VERIFY: '/api/v1/auth/whatsapp-otp/verify',
+  AUTH_WHATSAPP_OTP_WS: '/api/v1/auth/whatsapp-otp/ws',
+  AUTH_EMAIL_OTP_REQUEST: '/api/v1/auth/email-otp/request',
+  AUTH_EMAIL_OTP_VERIFY: '/api/v1/auth/email-otp/verify',
+  AUTH_EMAIL_OTP_WS: '/api/v1/auth/email-otp/ws',
 
   DEVICES_ENROLL: '/api/v1/devices/enroll',
   DEVICES_LIST: '/api/v1/devices',

@@ -13,6 +13,7 @@ os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["JWT_SECRET_KEY"] = "test-jwt-secret-key-minimum-32-characters-long"
 os.environ["AI_API_KEY"] = ""
 os.environ["ALLOW_UNVERIFIED_DEV_AUTH"] = "false"
+os.environ["WHATSAPP_WS_AUTOCONNECT"] = "false"
 
 from app.core.database import Base, get_db  # noqa: E402
 from app.core.rate_limit import rate_limiter  # noqa: E402

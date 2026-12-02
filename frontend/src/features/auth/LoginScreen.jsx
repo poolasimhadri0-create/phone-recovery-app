@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Fingerprint, KeyRound, Lock, Phone, ShieldCheck } from 'lucide-react';
+import { Fingerprint, KeyRound, Lock, Mail, Phone, ShieldCheck } from 'lucide-react';
 import { PrimaryButton, SecondaryButton, TextInput } from '../../core/components';
+import { envConfig } from '../../core/config/env';
 import { isPasskeySupported } from '../../core/permissions/permissionManager';
 import { getAuthRepository } from '../../data/repositories';
 import { useAuth } from './AuthContext';
@@ -12,8 +13,10 @@ export function LoginScreen() {
   const { setPendingAuth } = useAuth();
 
   const [mode, setMode] = useState('otp'); // 'otp' | 'recovery'
+  const [channel, setChannel] = useState(envConfig.otpChannel === 'email' ? 'email' : envConfig.otpChannel);
   const [countryCode, setCountryCode] = useState('+91');
   const [mobileNumber, setMobileNumber] = useState('');
+  const [email, setEmail] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -28,6 +31,11 @@ export function LoginScreen() {
       setError(phoneErr);
       return;
     }
+    const cleanEmail = email.trim().toLowerCase();
+    if (channel === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail)) {
+      setError('Enter a valid email address to receive OTP.');
+      return;
+    }
 
     setLoading(true);
     try {
@@ -35,12 +43,16 @@ export function LoginScreen() {
       const res = await getAuthRepository().register({
         countryCode,
         mobileNumber: cleanNumber,
+        email: cleanEmail,
+        channel,
         acceptedTerms: true,
       });
       setPendingAuth({
         flow: 'login',
+        channel,
         countryCode,
         mobileNumber: cleanNumber,
+        email: cleanEmail,
         challengeId: res?.challenge_id || null,
         expiresInSeconds: res?.expires_in_seconds || 120,
         infoMessage: res?.message || null,
@@ -148,6 +160,35 @@ export function LoginScreen() {
         </div>
 
         <form onSubmit={mode === 'otp' ? handleOtpLogin : handleRecoveryLogin} className="umrn-stack-md" noValidate>
+          {mode === 'otp' && (
+            <div className="umrn-row" style={{ gap: 8 }}>
+              <SecondaryButton
+                type="button"
+                size="sm"
+                outline={channel === 'email'}
+                onClick={() => {
+                  setChannel('email');
+                  setError('');
+                }}
+                style={{ flex: 1 }}
+              >
+                Email OTP
+              </SecondaryButton>
+              <SecondaryButton
+                type="button"
+                size="sm"
+                outline={channel !== 'email'}
+                onClick={() => {
+                  setChannel(envConfig.otpChannel === 'email' ? 'sms' : envConfig.otpChannel);
+                  setError('');
+                }}
+                style={{ flex: 1 }}
+              >
+                SMS / WhatsApp OTP
+              </SecondaryButton>
+            </div>
+          )}
+
           <div className="umrn-field">
             <label htmlFor="login-country" className="umrn-field__label">
               Country Code
@@ -178,6 +219,19 @@ export function LoginScreen() {
             onChange={(e) => setMobileNumber(e.target.value)}
             prefix={<Phone size={16} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />}
           />
+
+          {mode === 'otp' && channel === 'email' && (
+            <TextInput
+              label="Email Address (for OTP)"
+              name="email"
+              type="email"
+              required
+              placeholder="you@gmail.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              prefix={<Mail size={16} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />}
+            />
+          )}
 
           {mode === 'recovery' && (
             <TextInput
