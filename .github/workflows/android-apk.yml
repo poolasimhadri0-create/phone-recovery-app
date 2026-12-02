@@ -8,6 +8,9 @@ on:
       - '.github/workflows/android-apk.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -31,9 +34,24 @@ jobs:
         working-directory: android
         run: gradle testDebugUnitTest assembleDebug --no-daemon
 
-      - name: Upload Mobile Recovery APK
+      - name: Package Mobile Recovery APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk mobile-recovery.apk
+
+      - name: Upload Mobile Recovery APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: mobile-recovery-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: mobile-recovery.apk
           if-no-files-found: error
+
+      - name: Publish Public GitHub Release APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest mobile-recovery.apk --clobber
+          else
+            gh release create latest mobile-recovery.apk \
+              --title "Mobile Recovery Android App" \
+              --notes "Direct installable Android APK connected to https://mobile-recovery.13.236.98.100.sslip.io"
+          fi

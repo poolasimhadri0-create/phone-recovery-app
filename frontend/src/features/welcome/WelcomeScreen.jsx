@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, KeyRound, Lock, MapPinned, ShieldCheck, Sparkles } from 'lucide-react';
+import { ArrowRight, Download, KeyRound, Lock, MapPinned, ShieldCheck, Sparkles } from 'lucide-react';
 import { PrimaryButton, SecondaryButton } from '../../core/components';
 import { useAuth } from '../auth/AuthContext';
 
@@ -119,6 +119,28 @@ export function WelcomeScreen() {
           >
             Take a quick 4-step feature tour →
           </button>
+
+          <a
+            href="https://mobile-recovery.13.236.98.100.sslip.io/mobile-recovery.apk"
+            download="Mobile-Recovery.apk"
+            style={{
+              marginTop: 6,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              padding: '10px 14px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px dashed var(--border-strong)',
+              background: 'var(--bg-surface-subtle)',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              color: 'var(--text-primary)',
+            }}
+          >
+            <Download size={16} aria-hidden="true" />
+            <span>Download Android App (.apk)</span>
+          </a>
         </div>
       </section>
     </main>
