@@ -20,6 +20,8 @@ import {
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
 import {
+  describePermissionBadge,
+  getPermissionBlockedHint,
   isPasskeySupported,
   PERMISSION_STATE,
   queryLocationPermissionState,
@@ -27,6 +29,7 @@ import {
   requestLocationPermissionExplicit,
   requestNotificationPermissionExplicit,
 } from '../../core/permissions/permissionManager';
+import { getLocallyEnrolledDeviceIds } from '../../core/crypto/deviceCrypto';
 import { useTheme } from '../../core/theme/ThemeContext';
 import { apiClient } from '../../core/api/apiClient';
 import { tokenManager } from '../../core/api/tokenManager';
@@ -41,6 +44,9 @@ export function ProfileSettingsScreen() {
   const [deviceCount, setDeviceCount] = useState(0);
   const [locPerm, setLocPerm] = useState(PERMISSION_STATE.NOT_REQUESTED);
   const [notifPerm, setNotifPerm] = useState(PERMISSION_STATE.NOT_REQUESTED);
+  const [locPermLoading, setLocPermLoading] = useState(false);
+  const [notifPermLoading, setNotifPermLoading] = useState(false);
+  const [permFeedback, setPermFeedback] = useState('');
   const [showRecoveryCodes, setShowRecoveryCodes] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState(() => sessionRecoveryCodes || []);
   const [codesLoading, setCodesLoading] = useState(false);
@@ -55,8 +61,13 @@ export function ProfileSettingsScreen() {
       .listDevices()
       .then((list) => setDeviceCount(list.length))
       .catch(() => {});
-    queryLocationPermissionState().then(setLocPerm);
-    queryNotificationPermissionState().then(setNotifPerm);
+    const syncPerms = () => {
+      queryLocationPermissionState().then(setLocPerm);
+      queryNotificationPermissionState().then(setNotifPerm);
+    };
+    syncPerms();
+    window.addEventListener('focus', syncPerms);
+    return () => window.removeEventListener('focus', syncPerms);
   }, []);
 
   const handleLogout = async () => {
@@ -223,16 +234,48 @@ export function ProfileSettingsScreen() {
 
           <div className="umrn-row-between umrn-wrap" style={{ padding: '6px 0' }}>
             <div>
-              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Location Permission</div>
+              <div className="umrn-row" style={{ gap: 8 }}>
+                <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Location Permission</span>
+                <StatusBadge
+                  label={describePermissionBadge('location', locPerm).text}
+                  tone={describePermissionBadge('location', locPerm).tone}
+                />
+              </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Current state: {locPerm}
+                Used strictly when locating this device or triggering Lost Mode.
               </div>
             </div>
             <SecondaryButton
               size="sm"
+              loading={locPermLoading}
               onClick={async () => {
-                const res = await requestLocationPermissionExplicit();
-                setLocPerm(res.state);
+                setLocPermLoading(true);
+                setPermFeedback('');
+                try {
+                  const res = await requestLocationPermissionExplicit();
+                  setLocPerm(res.state);
+                  setPermFeedback(
+                    res.message ||
+                      (res.state === PERMISSION_STATE.GRANTED
+                        ? 'Location permission granted.'
+                        : getPermissionBlockedHint('location'))
+                  );
+                  if (res.state === PERMISSION_STATE.GRANTED) {
+                    const localIds = getLocallyEnrolledDeviceIds();
+                    await Promise.all(
+                      localIds.map((id) =>
+                        getDeviceRepository()
+                          .updatePermissions(id, {
+                            locationGranted: true,
+                            notificationsGranted: notifPerm === PERMISSION_STATE.GRANTED,
+                          })
+                          .catch(() => {})
+                      )
+                    );
+                  }
+                } finally {
+                  setLocPermLoading(false);
+                }
               }}
             >
               Check / Request
@@ -241,22 +284,59 @@ export function ProfileSettingsScreen() {
 
           <div className="umrn-row-between umrn-wrap" style={{ padding: '6px 0' }}>
             <div>
-              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Notification Alerts</div>
+              <div className="umrn-row" style={{ gap: 8 }}>
+                <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Notification Alerts</span>
+                <StatusBadge
+                  label={describePermissionBadge('notifications', notifPerm).text}
+                  tone={describePermissionBadge('notifications', notifPerm).tone}
+                />
+              </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                Current state: {notifPerm}
+                Instant alerts for Lost Mode and device activity.
               </div>
             </div>
             <SecondaryButton
               size="sm"
               icon={Bell}
+              loading={notifPermLoading}
               onClick={async () => {
-                const res = await requestNotificationPermissionExplicit();
-                setNotifPerm(res);
+                setNotifPermLoading(true);
+                setPermFeedback('');
+                try {
+                  const res = await requestNotificationPermissionExplicit();
+                  setNotifPerm(res);
+                  if (res === PERMISSION_STATE.GRANTED) {
+                    setPermFeedback('Notification alerts enabled.');
+                    const localIds = getLocallyEnrolledDeviceIds();
+                    await Promise.all(
+                      localIds.map((id) =>
+                        getDeviceRepository()
+                          .updatePermissions(id, {
+                            locationGranted: locPerm === PERMISSION_STATE.GRANTED,
+                            notificationsGranted: true,
+                          })
+                          .catch(() => {})
+                      )
+                    );
+                  } else if (res === PERMISSION_STATE.SERVICES_DISABLED) {
+                    setPermFeedback('Notifications are not supported in this browser.');
+                  } else {
+                    setPermFeedback(getPermissionBlockedHint('notifications'));
+                  }
+                } finally {
+                  setNotifPermLoading(false);
+                }
               }}
             >
               Enable
             </SecondaryButton>
           </div>
+
+          {permFeedback && (
+            <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+              {permFeedback}
+            </p>
+          )}
         </section>
 
         {/* Help & Account Actions */}

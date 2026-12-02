@@ -16,6 +16,10 @@ export async function queryLocationPermissionState() {
     return PERMISSION_STATE.NOT_REQUESTED;
   }
 
+  if (typeof window !== 'undefined' && window.isSecureContext === false) {
+    return PERMISSION_STATE.SERVICES_DISABLED;
+  }
+
   if (!('geolocation' in navigator)) {
     return PERMISSION_STATE.SERVICES_DISABLED;
   }
@@ -40,7 +44,22 @@ function getPositionOnce(options) {
   });
 }
 
+function currentSiteHost() {
+  if (typeof window !== 'undefined' && window.location?.host) {
+    return window.location.host;
+  }
+  return 'this site';
+}
+
 export async function requestLocationPermissionExplicit() {
+  if (typeof window !== 'undefined' && window.isSecureContext === false) {
+    return {
+      state: PERMISSION_STATE.SERVICES_DISABLED,
+      coords: null,
+      message: 'Location access requires HTTPS or localhost.',
+    };
+  }
+
   if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
     return {
       state: PERMISSION_STATE.SERVICES_DISABLED,
@@ -52,8 +71,8 @@ export async function requestLocationPermissionExplicit() {
   try {
     const position = await getPositionOnce({
       enableHighAccuracy: true,
-      timeout: 5000,
-      maximumAge: 30000,
+      timeout: 6000,
+      maximumAge: 60000,
     });
     return {
       state: PERMISSION_STATE.GRANTED,
@@ -65,13 +84,19 @@ export async function requestLocationPermissionExplicit() {
         source: 'Browser Geolocation (High Accuracy)',
         is_live: true,
       },
+      message: `Location access granted (±${Math.round(position.coords.accuracy || 0)}m accuracy).`,
     };
   } catch (err) {
     if (err?.code === 1) {
+      const queried = await queryLocationPermissionState();
+      const state =
+        queried === PERMISSION_STATE.PERMANENTLY_DENIED
+          ? PERMISSION_STATE.PERMANENTLY_DENIED
+          : PERMISSION_STATE.DENIED;
       return {
-        state: PERMISSION_STATE.DENIED,
+        state,
         coords: null,
-        message: err.message || 'Location permission denied by browser.',
+        message: `Location permission denied. Allow Location in browser site settings for ${currentSiteHost()} and retry.`,
       };
     }
 
@@ -79,7 +104,7 @@ export async function requestLocationPermissionExplicit() {
     try {
       const fallbackPos = await getPositionOnce({
         enableHighAccuracy: false,
-        timeout: 8000,
+        timeout: 6000,
         maximumAge: 120000,
       });
       return {
@@ -92,15 +117,34 @@ export async function requestLocationPermissionExplicit() {
           source: 'Browser Network / Wi-Fi Geolocation',
           is_live: true,
         },
+        message: `Location access granted via Wi-Fi/Network (±${Math.round(fallbackPos.coords.accuracy || 0)}m).`,
       };
     } catch (fallbackErr) {
       if (fallbackErr?.code === 1) {
+        const queried = await queryLocationPermissionState();
+        const state =
+          queried === PERMISSION_STATE.PERMANENTLY_DENIED
+            ? PERMISSION_STATE.PERMANENTLY_DENIED
+            : PERMISSION_STATE.DENIED;
         return {
-          state: PERMISSION_STATE.DENIED,
+          state,
           coords: null,
-          message: fallbackErr.message || 'Location permission denied.',
+          message: `Location permission denied. Allow Location in browser site settings for ${currentSiteHost()} and retry.`,
         };
       }
+
+      // If browser permission itself IS granted, preserve GRANTED state even when desktop/OS sensor cannot resolve coords
+      const currentState = await queryLocationPermissionState();
+      if (currentState === PERMISSION_STATE.GRANTED) {
+        return {
+          state: PERMISSION_STATE.GRANTED,
+          coords: null,
+          permissionOnly: true,
+          message:
+            'Browser Location permission is granted, though coordinates could not be resolved right now (check OS Location Services if on Windows/macOS).',
+        };
+      }
+
       return {
         state: PERMISSION_STATE.SERVICES_DISABLED,
         coords: null,
@@ -125,10 +169,40 @@ export async function requestNotificationPermissionExplicit() {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return PERMISSION_STATE.SERVICES_DISABLED;
   }
-  const result = await Notification.requestPermission();
-  if (result === 'granted') return PERMISSION_STATE.GRANTED;
-  if (result === 'denied') return PERMISSION_STATE.DENIED;
-  return PERMISSION_STATE.NOT_REQUESTED;
+  if (Notification.permission === 'denied') {
+    return PERMISSION_STATE.PERMANENTLY_DENIED;
+  }
+  try {
+    const result = await Notification.requestPermission();
+    if (result === 'granted') return PERMISSION_STATE.GRANTED;
+    if (result === 'denied') return PERMISSION_STATE.PERMANENTLY_DENIED;
+    return PERMISSION_STATE.NOT_REQUESTED;
+  } catch {
+    return queryNotificationPermissionState();
+  }
+}
+
+export function describePermissionBadge(kind, state) {
+  switch (state) {
+    case PERMISSION_STATE.GRANTED:
+      return { text: 'Granted', tone: 'success' };
+    case PERMISSION_STATE.DENIED:
+      return { text: 'Denied', tone: 'warning' };
+    case PERMISSION_STATE.PERMANENTLY_DENIED:
+      return { text: 'Blocked in Settings', tone: 'danger' };
+    case PERMISSION_STATE.SERVICES_DISABLED:
+      return {
+        text: kind === 'notifications' ? 'Not Supported' : 'Location Services Off',
+        tone: 'danger',
+      };
+    default:
+      return { text: 'Not Requested', tone: 'neutral' };
+  }
+}
+
+export function getPermissionBlockedHint(kind) {
+  const label = kind === 'notifications' ? 'Notifications' : 'Location';
+  return `Blocked by browser. Click the site settings/tune icon next to ${currentSiteHost()}, set ${label} to Allow, then click again.`;
 }
 
 export function isPasskeySupported() {

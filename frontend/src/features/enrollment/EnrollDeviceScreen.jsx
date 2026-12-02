@@ -9,6 +9,8 @@ import {
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
 import {
+  describePermissionBadge,
+  getPermissionBlockedHint,
   PERMISSION_STATE,
   queryLocationPermissionState,
   queryNotificationPermissionState,
@@ -16,21 +18,6 @@ import {
   requestNotificationPermissionExplicit,
 } from '../../core/permissions/permissionManager';
 import { getDeviceRepository } from '../../data/repositories';
-
-function permissionLabel(state) {
-  switch (state) {
-    case PERMISSION_STATE.GRANTED:
-      return { text: 'Granted', tone: 'success' };
-    case PERMISSION_STATE.DENIED:
-      return { text: 'Denied', tone: 'warning' };
-    case PERMISSION_STATE.PERMANENTLY_DENIED:
-      return { text: 'Blocked in Settings', tone: 'danger' };
-    case PERMISSION_STATE.SERVICES_DISABLED:
-      return { text: 'Location Services Off', tone: 'danger' };
-    default:
-      return { text: 'Not Requested', tone: 'neutral' };
-  }
-}
 
 export function EnrollDeviceScreen() {
   const navigate = useNavigate();
@@ -41,8 +28,12 @@ export function EnrollDeviceScreen() {
   const [osVersion, setOsVersion] = useState('Android 15');
 
   const [locationState, setLocationState] = useState(PERMISSION_STATE.NOT_REQUESTED);
+  const [locLoading, setLocLoading] = useState(false);
+  const [locMessage, setLocMessage] = useState('');
   const [capturedCoords, setCapturedCoords] = useState(null);
   const [notificationState, setNotificationState] = useState(PERMISSION_STATE.NOT_REQUESTED);
+  const [notifLoading, setNotifLoading] = useState(false);
+  const [notifMessage, setNotifMessage] = useState('');
   const [backgroundConsent, setBackgroundConsent] = useState(false);
 
   const [stepProgress, setStepProgress] = useState(0); // 0=idle, 1=registering, 2=securing, 3=done
@@ -50,21 +41,50 @@ export function EnrollDeviceScreen() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    queryLocationPermissionState().then(setLocationState);
-    queryNotificationPermissionState().then(setNotificationState);
+    const syncPermissions = () => {
+      queryLocationPermissionState().then(setLocationState);
+      queryNotificationPermissionState().then(setNotificationState);
+    };
+    syncPermissions();
+    window.addEventListener('focus', syncPermissions);
+    return () => window.removeEventListener('focus', syncPermissions);
   }, []);
 
   const handleRequestLocation = async () => {
-    const res = await requestLocationPermissionExplicit();
-    setLocationState(res.state);
-    if (res.coords) {
-      setCapturedCoords(res.coords);
+    setLocLoading(true);
+    setLocMessage('');
+    try {
+      const res = await requestLocationPermissionExplicit();
+      setLocationState(res.state);
+      if (res.coords) {
+        setCapturedCoords(res.coords);
+      }
+      if (res.message) {
+        setLocMessage(res.message);
+      } else if (res.state === PERMISSION_STATE.PERMANENTLY_DENIED || res.state === PERMISSION_STATE.DENIED) {
+        setLocMessage(getPermissionBlockedHint('location'));
+      }
+    } finally {
+      setLocLoading(false);
     }
   };
 
   const handleRequestNotifications = async () => {
-    const state = await requestNotificationPermissionExplicit();
-    setNotificationState(state);
+    setNotifLoading(true);
+    setNotifMessage('');
+    try {
+      const state = await requestNotificationPermissionExplicit();
+      setNotificationState(state);
+      if (state === PERMISSION_STATE.GRANTED) {
+        setNotifMessage('Push and alert notifications enabled for this browser.');
+      } else if (state === PERMISSION_STATE.PERMANENTLY_DENIED || state === PERMISSION_STATE.DENIED) {
+        setNotifMessage(getPermissionBlockedHint('notifications'));
+      } else if (state === PERMISSION_STATE.SERVICES_DISABLED) {
+        setNotifMessage('Browser notifications are not supported in this context.');
+      }
+    } finally {
+      setNotifLoading(false);
+    }
   };
 
   const handleEnroll = async (e) => {
@@ -88,6 +108,7 @@ export function EnrollDeviceScreen() {
           locationGranted: locationState === PERMISSION_STATE.GRANTED,
           locationState,
           notificationsGranted: notificationState === PERMISSION_STATE.GRANTED,
+          batteryPermitted: backgroundConsent,
           backgroundLocationConsented: backgroundConsent,
         },
       });
@@ -102,8 +123,8 @@ export function EnrollDeviceScreen() {
     }
   };
 
-  const locBadge = permissionLabel(locationState);
-  const notifBadge = permissionLabel(notificationState);
+  const locBadge = describePermissionBadge('location', locationState);
+  const notifBadge = describePermissionBadge('notifications', notificationState);
 
   if (stepProgress === 3 && enrolledDevice) {
     return (
@@ -215,13 +236,29 @@ export function EnrollDeviceScreen() {
             <p style={{ margin: '0 0 10px', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
               Required only to capture coordinates when you locate your device or trigger Lost Mode. UMRN never collects location silently.
             </p>
-            <SecondaryButton size="sm" onClick={handleRequestLocation}>
+            <SecondaryButton size="sm" loading={locLoading} onClick={handleRequestLocation}>
               {locationState === PERMISSION_STATE.GRANTED ? 'Re-verify Location Access' : 'Allow Location Access'}
             </SecondaryButton>
 
-            {locationState === PERMISSION_STATE.PERMANENTLY_DENIED && (
+            {locMessage && (
+              <p
+                style={{
+                  margin: '8px 0 0',
+                  fontSize: '0.78rem',
+                  color:
+                    locationState === PERMISSION_STATE.GRANTED
+                      ? 'var(--status-success)'
+                      : locationState === PERMISSION_STATE.DENIED
+                        ? 'var(--status-warning)'
+                        : 'var(--status-danger)',
+                }}
+              >
+                {locMessage}
+              </p>
+            )}
+            {!locMessage && locationState === PERMISSION_STATE.PERMANENTLY_DENIED && (
               <p style={{ margin: '8px 0 0', fontSize: '0.78rem', color: 'var(--status-danger)' }}>
-                Permission is blocked in browser/device settings. Enable location in site/app permissions and retry.
+                {getPermissionBlockedHint('location')}
               </p>
             )}
           </div>
@@ -237,9 +274,28 @@ export function EnrollDeviceScreen() {
             <p style={{ margin: '0 0 10px', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
               Alerts you immediately when a device goes offline, returns online, or enters Lost Mode.
             </p>
-            <SecondaryButton size="sm" onClick={handleRequestNotifications}>
+            <SecondaryButton size="sm" loading={notifLoading} onClick={handleRequestNotifications}>
               {notificationState === PERMISSION_STATE.GRANTED ? 'Notifications Enabled' : 'Enable Notifications'}
             </SecondaryButton>
+            {notifMessage && (
+              <p
+                style={{
+                  margin: '8px 0 0',
+                  fontSize: '0.78rem',
+                  color:
+                    notificationState === PERMISSION_STATE.GRANTED
+                      ? 'var(--status-success)'
+                      : 'var(--status-danger)',
+                }}
+              >
+                {notifMessage}
+              </p>
+            )}
+            {!notifMessage && notificationState === PERMISSION_STATE.PERMANENTLY_DENIED && (
+              <p style={{ margin: '8px 0 0', fontSize: '0.78rem', color: 'var(--status-danger)' }}>
+                {getPermissionBlockedHint('notifications')}
+              </p>
+            )}
           </div>
 
           <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>

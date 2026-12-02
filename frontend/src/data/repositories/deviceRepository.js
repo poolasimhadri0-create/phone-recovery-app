@@ -29,7 +29,7 @@ export const prodDeviceRepository = {
       permissions: {
         location_granted: Boolean(permissions?.locationGranted),
         notifications_granted: Boolean(permissions?.notificationsGranted),
-        battery_permitted: false,
+        battery_permitted: Boolean(permissions?.batteryPermitted ?? permissions?.backgroundLocationConsented),
       },
     });
 

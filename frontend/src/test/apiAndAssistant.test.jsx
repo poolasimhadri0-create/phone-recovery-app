@@ -4,8 +4,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { apiClient, ApiError } from '../core/api/apiClient';
 import { tokenManager } from '../core/api/tokenManager';
 import {
+  describePermissionBadge,
   PERMISSION_STATE,
   queryLocationPermissionState,
+  requestLocationPermissionExplicit,
 } from '../core/permissions/permissionManager';
 import { ThemeProvider } from '../core/theme/ThemeContext';
 import { AuthProvider } from '../features/auth/AuthContext';
@@ -81,6 +83,33 @@ describe('API Integration, Permissions & AI Assistant Chat', () => {
   it('reports permission states transparently', async () => {
     const state = await queryLocationPermissionState();
     expect(Object.values(PERMISSION_STATE)).toContain(state);
+    expect(describePermissionBadge('notifications', PERMISSION_STATE.SERVICES_DISABLED)).toEqual({
+      text: 'Not Supported',
+      tone: 'danger',
+    });
+
+    const origGeo = navigator.geolocation;
+    const origPerm = navigator.permissions;
+    Object.defineProperty(navigator, 'geolocation', {
+      configurable: true,
+      value: {
+        getCurrentPosition: (_ok, err) => err({ code: 2, message: 'Position unavailable' }),
+      },
+    });
+    Object.defineProperty(navigator, 'permissions', {
+      configurable: true,
+      value: {
+        query: async () => ({ state: 'granted' }),
+      },
+    });
+    try {
+      const res = await requestLocationPermissionExplicit();
+      expect(res.state).toBe(PERMISSION_STATE.GRANTED);
+      expect(res.permissionOnly).toBe(true);
+    } finally {
+      Object.defineProperty(navigator, 'geolocation', { configurable: true, value: origGeo });
+      Object.defineProperty(navigator, 'permissions', { configurable: true, value: origPerm });
+    }
   });
 
   it('sends AI Assistant prompt to backend and shows retry on failure', async () => {

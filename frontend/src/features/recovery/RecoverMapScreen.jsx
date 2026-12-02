@@ -20,6 +20,7 @@ import {
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
 import {
+  getPermissionBlockedHint,
   PERMISSION_STATE,
   requestLocationPermissionExplicit,
 } from '../../core/permissions/permissionManager';
@@ -107,9 +108,7 @@ export function RecoverMapScreen() {
     try {
       const res = await requestLocationPermissionExplicit();
       if (res.state !== PERMISSION_STATE.GRANTED) {
-        setPermissionNotice(
-          'Browser blocked Location access. Click the tune/lock icon to the left of localhost:5173 in your address bar, set Location to Allow, and click Review Permissions again.'
-        );
+        setPermissionNotice(res.message || getPermissionBlockedHint('location'));
         return;
       }
 
@@ -117,12 +116,15 @@ export function RecoverMapScreen() {
       const updated = await repo.updatePermissions(selectedDevice.deviceId, {
         locationGranted: true,
         notificationsGranted: true,
+        batteryPermitted: selectedDevice.batteryPermitted,
       });
       setDevices((prev) => prev.map((d) => (d.deviceId === updated.deviceId ? updated : d)));
 
       if (res.coords && hasLocalDevicePrivateKey(selectedDevice.deviceId)) {
         const reported = await repo.reportLocation(selectedDevice.deviceId, res.coords);
         setLocation(reported);
+      } else if (res.permissionOnly && res.message) {
+        setPermissionNotice(res.message);
       }
     } catch (err) {
       setNetworkError(err?.message || 'Could not update device location permissions.');
@@ -146,22 +148,31 @@ export function RecoverMapScreen() {
       // If this browser holds the enrolled device private key, capture explicit GPS/Wi-Fi & report signed update
       if (hasLocalDevicePrivateKey(selectedDevice.deviceId)) {
         const permRes = await requestLocationPermissionExplicit();
-        if (permRes.state === PERMISSION_STATE.GRANTED && permRes.coords) {
-          const reported = await repo.reportLocation(selectedDevice.deviceId, permRes.coords);
-          setLocation(reported);
-          setDevices((prev) =>
-            prev.map((d) =>
-              d.deviceId === selectedDevice.deviceId
-                ? { ...d, online: true, lastSeen: reported?.timestamp || new Date().toISOString() }
-                : d
-            )
+        if (permRes.state === PERMISSION_STATE.GRANTED) {
+          if (permRes.coords) {
+            const reported = await repo.reportLocation(selectedDevice.deviceId, permRes.coords);
+            setLocation(reported);
+            setDevices((prev) =>
+              prev.map((d) =>
+                d.deviceId === selectedDevice.deviceId
+                  ? { ...d, online: true, lastSeen: reported?.timestamp || new Date().toISOString() }
+                  : d
+              )
+            );
+            return;
+          }
+          setPermissionNotice(
+            permRes.message ||
+              'Browser permission is granted, though live coordinates could not be resolved right now.'
           );
+          const fresh = await repo.getLastLocation(selectedDevice.deviceId);
+          setLocation(fresh);
           return;
         }
         setPermissionNotice(
           permRes.state === PERMISSION_STATE.SERVICES_DISABLED
-            ? `Location Services unavailable on this device (${permRes.message || 'turn ON Windows Settings -> Privacy & security -> Location'}).`
-            : 'Browser location permission is blocked. Click the tune/lock icon left of localhost:5173 and set Location to Allow.'
+            ? `Location Services unavailable on this device (${permRes.message || 'turn ON OS Location settings'}).`
+            : permRes.message || getPermissionBlockedHint('location')
         );
         return;
       }

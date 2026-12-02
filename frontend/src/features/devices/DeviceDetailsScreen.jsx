@@ -20,6 +20,10 @@ import {
   StatusBadge,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
+import {
+  PERMISSION_STATE,
+  requestLocationPermissionExplicit,
+} from '../../core/permissions/permissionManager';
 import { formatDateTime } from '../../data/models/umrnModels';
 import { getDeviceRepository } from '../../data/repositories';
 
@@ -30,6 +34,8 @@ export function DeviceDetailsScreen() {
   const [device, setDevice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [permBusy, setPermBusy] = useState(false);
+  const [permMessage, setPermMessage] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [dialog, setDialog] = useState(null); // 'enable_lost' | 'cancel_lost' | 'remove'
 
@@ -49,6 +55,52 @@ export function DeviceDetailsScreen() {
   useEffect(() => {
     loadDevice();
   }, [loadDevice]);
+
+  const handleToggleLocationPermission = async () => {
+    if (!device) return;
+    setPermBusy(true);
+    setPermMessage('');
+    setError('');
+    try {
+      const nextGranted = !device.locationPermitted;
+      if (nextGranted) {
+        const res = await requestLocationPermissionExplicit();
+        if (res.state !== PERMISSION_STATE.GRANTED) {
+          setPermMessage(res.message || 'Please allow Location permission in your browser first.');
+          return;
+        }
+        if (res.message) setPermMessage(res.message);
+      }
+      const updated = await getDeviceRepository().updatePermissions(device.deviceId, {
+        locationGranted: nextGranted,
+        notificationsGranted: true,
+        batteryPermitted: Boolean(device.batteryPermitted),
+      });
+      setDevice(updated);
+    } catch (err) {
+      setError(err?.message || 'Unable to update device permissions.');
+    } finally {
+      setPermBusy(false);
+    }
+  };
+
+  const handleToggleBatteryPermission = async () => {
+    if (!device) return;
+    setPermBusy(true);
+    setError('');
+    try {
+      const updated = await getDeviceRepository().updatePermissions(device.deviceId, {
+        locationGranted: Boolean(device.locationPermitted),
+        notificationsGranted: true,
+        batteryPermitted: !device.batteryPermitted,
+      });
+      setDevice(updated);
+    } catch (err) {
+      setError(err?.message || 'Unable to update battery telemetry permission.');
+    } finally {
+      setPermBusy(false);
+    }
+  };
 
   const handleConfirmAction = async () => {
     if (!device) return;
@@ -153,6 +205,38 @@ export function DeviceDetailsScreen() {
 
           {/* Last Known / Live Location Summary */}
           <LocationCard location={device.lastLocation} title="Device Location Status" />
+
+          {/* Transparent Permissions */}
+          <section className="umrn-card umrn-stack-sm">
+            <h2 className="umrn-section-title">Transparent Permissions</h2>
+            <div className="umrn-row-between umrn-wrap">
+              <div>
+                <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Location Access</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  {device.locationPermitted ? 'Authorized for live tracking & Lost Mode' : 'Restricted by user'}
+                </div>
+              </div>
+              <SecondaryButton size="sm" loading={permBusy} onClick={handleToggleLocationPermission}>
+                {device.locationPermitted ? 'Restrict Location' : 'Allow Location'}
+              </SecondaryButton>
+            </div>
+            <div className="umrn-row-between umrn-wrap">
+              <div>
+                <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Background / Battery Telemetry</div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  {device.batteryPermitted ? 'Enabled for recovery alerts' : 'Disabled'}
+                </div>
+              </div>
+              <SecondaryButton size="sm" loading={permBusy} onClick={handleToggleBatteryPermission}>
+                {device.batteryPermitted ? 'Disable' : 'Enable'}
+              </SecondaryButton>
+            </div>
+            {permMessage && (
+              <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                {permMessage}
+              </p>
+            )}
+          </section>
 
           {/* Actions */}
           <section className="umrn-card umrn-stack-sm">
