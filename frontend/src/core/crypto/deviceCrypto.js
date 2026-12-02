@@ -57,6 +57,17 @@ function p1363ToDer(signatureBuffer) {
 }
 
 export async function generateDeviceEnrollmentKeypair() {
+  if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.getPublicKeyPem) {
+    const publicKeyPem = window.UmrnAndroidBridge.getPublicKeyPem();
+    const privateJwk = { androidKeystore: true };
+    try {
+      localStorage.setItem(PENDING_KEYPAIR_KEY, JSON.stringify({ publicKeyPem, privateJwk }));
+    } catch {
+      // Ignore storage error
+    }
+    return { publicKeyPem, privateJwk };
+  }
+
   if (!window.crypto?.subtle) {
     throw new Error('WebCrypto is unavailable in this browser context. Use HTTPS or localhost.');
   }
@@ -119,10 +130,15 @@ export async function signLocationPayload(deviceId, canonicalMessage) {
   } catch {
     raw = null;
   }
-  if (!raw || !window.crypto?.subtle) return null;
+  if (!raw) return null;
 
   try {
     const privateJwk = JSON.parse(raw);
+    if (privateJwk?.androidKeystore && typeof window !== 'undefined' && window.UmrnAndroidBridge?.signCanonicalPayload) {
+      return window.UmrnAndroidBridge.signCanonicalPayload(canonicalMessage) || null;
+    }
+    if (!window.crypto?.subtle) return null;
+
     const privateKey = await window.crypto.subtle.importKey(
       'jwk',
       privateJwk,

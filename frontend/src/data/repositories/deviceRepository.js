@@ -35,6 +35,13 @@ export const prodDeviceRepository = {
 
     const normalized = normalizeDevice(payload?.device || payload);
     bindEnrolledDevicePrivateKey(normalized.deviceId, privateJwk);
+    try {
+      if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.onDeviceEnrolled) {
+        window.UmrnAndroidBridge.onDeviceEnrolled(normalized.deviceId);
+      }
+    } catch {
+      // Ignore bridge error outside Android WebView
+    }
     return normalized;
   },
 

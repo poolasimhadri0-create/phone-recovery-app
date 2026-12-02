@@ -1,133 +1,358 @@
 package com.umrn.phonerecovery
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.ViewGroup
+import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.systemBarsPadding
+import android.graphics.Bitmap
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.umrn.phonerecovery.ui.screens.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.google.firebase.messaging.FirebaseMessaging
+import com.umrn.phonerecovery.core.crypto.DeviceKeyManager
+import com.umrn.phonerecovery.data.model.RegisterFcmTokenRequest
+import com.umrn.phonerecovery.service.LocationCaptureHelper
+import com.umrn.phonerecovery.service.PeriodicHeartbeatWorker
 import com.umrn.phonerecovery.ui.theme.UmrnTheme
-import com.umrn.phonerecovery.ui.viewmodel.UmrnViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
+    private var webViewRef: WebView? = null
+    private var pendingGeoOrigin: String? = null
+    private var pendingGeoCallback: GeolocationPermissions.Callback? = null
+    private var loadErrorMessage by mutableStateOf<String?>(null)
+    private var isLoading by mutableStateOf(true)
+
+    private val foregroundPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val locGranted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
+            LocationCaptureHelper.hasLocationPermission(this)
+
+        pendingGeoCallback?.let { cb ->
+            cb.invoke(pendingGeoOrigin, locGranted, false)
+        }
+        pendingGeoOrigin = null
+        pendingGeoCallback = null
+
+        if (locGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val bgGranted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACCESS_BACKGROUND_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!bgGranted) {
+                backgroundPermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }
+        }
+    }
+
+    private val backgroundPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        // Background GPS worker runs whenever OS grants background access
+    }
+
+    inner class UmrnAndroidBridge {
+        @JavascriptInterface
+        fun syncSession(accessToken: String?, refreshToken: String?, phone: String?) {
+            val app = application as UmrnApplication
+            if (!accessToken.isNullOrBlank()) {
+                app.sessionStore.saveSession(
+                    accessToken = accessToken,
+                    refreshToken = refreshToken ?: "",
+                    phoneE164 = phone ?: ""
+                )
+                if (!app.sessionStore.getEnrolledDeviceId().isNullOrBlank()) {
+                    PeriodicHeartbeatWorker.schedule(applicationContext)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun clearSession() {
+            val app = application as UmrnApplication
+            app.sessionStore.clearSession()
+        }
+
+        @JavascriptInterface
+        fun getPublicKeyPem(): String {
+            return DeviceKeyManager.ensureKeyPairAndGetPublicPem()
+        }
+
+        @JavascriptInterface
+        fun signCanonicalPayload(canonicalMessage: String?): String {
+            if (canonicalMessage.isNullOrBlank()) return ""
+            return DeviceKeyManager.signCanonicalPayload(canonicalMessage) ?: ""
+        }
+
+        @JavascriptInterface
+        fun onDeviceEnrolled(deviceId: String?) {
+            if (deviceId.isNullOrBlank()) return
+            val app = application as UmrnApplication
+            app.sessionStore.saveEnrolledDeviceId(deviceId)
+            PeriodicHeartbeatWorker.schedule(applicationContext)
+            registerFcmTokenIfAvailable(deviceId)
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching {
+                    LocationCaptureHelper.captureAndUploadSignedLocation(
+                        context = applicationContext,
+                        sessionStore = app.sessionStore,
+                        apiService = app.apiService,
+                        reason = "ENROLL_BRIDGE"
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun requestNativePermissions() {
+            runOnUiThread {
+                requestAllRuntimePermissions()
+            }
+        }
+    }
+
+    private fun requestAllRuntimePermissions() {
+        val needed = mutableListOf<String>()
+        if (!LocationCaptureHelper.hasLocationPermission(this)) {
+            needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+            needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (needed.isNotEmpty()) {
+            foregroundPermLauncher.launch(needed.toTypedArray())
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) {
+            backgroundPermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
+
+    private fun registerFcmTokenIfAvailable(deviceId: String) {
+        try {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    val app = application as UmrnApplication
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            app.apiService.registerFcmToken(
+                                RegisterFcmTokenRequest(
+                                    fcmToken = token,
+                                    deviceId = deviceId,
+                                    platform = "android"
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Firebase optional until google-services.json is added
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val app = application as UmrnApplication
+        if (!app.sessionStore.getAccessToken().isNullOrBlank() &&
+            !app.sessionStore.getEnrolledDeviceId().isNullOrBlank()
+        ) {
+            PeriodicHeartbeatWorker.schedule(applicationContext)
+        }
+
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    val wv = webViewRef
+                    if (wv != null && wv.canGoBack()) {
+                        wv.goBack()
+                    } else {
+                        finish()
+                    }
+                }
+            }
+        )
+
+        val homeUrl = BuildConfig.API_BASE_URL.trimEnd('/') + "/"
+
         setContent {
             UmrnTheme {
-                val vm: UmrnViewModel = viewModel()
-                val state by vm.uiState.collectAsState()
-                var currentTab by remember { mutableStateOf("home") }
-                var showWelcome by remember { mutableStateOf(!state.isAuthenticated) }
-                var showEnroll by remember { mutableStateOf(false) }
+                Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .systemBarsPadding(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { ctx ->
+                                WebView(ctx).apply {
+                                    layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                    settings.javaScriptEnabled = true
+                                    settings.domStorageEnabled = true
+                                    settings.databaseEnabled = true
+                                    settings.setGeolocationEnabled(true)
+                                    settings.cacheMode = WebSettings.LOAD_DEFAULT
+                                    settings.userAgentString = "${settings.userAgentString} UMRNAndroidApp/1.0"
 
-                if (!state.isAuthenticated && showWelcome) {
-                    WelcomeScreen(
-                        onContinueToLogin = { showWelcome = false }
-                    )
-                } else if (!state.isAuthenticated) {
-                    AuthScreen(
-                        state = state,
-                        onRequestOtp = { phone, email, channel, activity ->
-                            vm.requestOtp(phone, email, channel, activity) {
-                                showEnroll = vm.uiState.value.enrolledDeviceId == null
+                                    addJavascriptInterface(UmrnAndroidBridge(), "UmrnAndroidBridge")
+
+                                    webViewClient = object : WebViewClient() {
+                                        override fun shouldOverrideUrlLoading(
+                                            view: WebView?,
+                                            request: WebResourceRequest?
+                                        ): Boolean {
+                                            val uri = request?.url ?: return false
+                                            val host = uri.host.orEmpty()
+                                            val appHost = Uri.parse(homeUrl).host.orEmpty()
+                                            if (host == appHost || host.endsWith("firebaseapp.com") || host.endsWith("google.com") && uri.path?.contains("/_/auth") == true) {
+                                                return false
+                                            }
+                                            runCatching {
+                                                startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                            }
+                                            return true
+                                        }
+
+                                        override fun onPageStarted(
+                                            view: WebView?,
+                                            url: String?,
+                                            favicon: Bitmap?
+                                        ) {
+                                            isLoading = true
+                                            loadErrorMessage = null
+                                        }
+
+                                        override fun onPageFinished(view: WebView?, url: String?) {
+                                            isLoading = false
+                                        }
+
+                                        override fun onReceivedError(
+                                            view: WebView?,
+                                            request: WebResourceRequest?,
+                                            error: WebResourceError?
+                                        ) {
+                                            if (request?.isForMainFrame == true) {
+                                                isLoading = false
+                                                loadErrorMessage = error?.description?.toString()
+                                                    ?: "Unable to connect to Mobile Recovery server."
+                                            }
+                                        }
+                                    }
+
+                                    webChromeClient = object : WebChromeClient() {
+                                        override fun onGeolocationPermissionsShowPrompt(
+                                            origin: String?,
+                                            callback: GeolocationPermissions.Callback?
+                                        ) {
+                                            if (callback == null) return
+                                            if (LocationCaptureHelper.hasLocationPermission(ctx)) {
+                                                callback.invoke(origin, true, false)
+                                            } else {
+                                                pendingGeoOrigin = origin
+                                                pendingGeoCallback = callback
+                                                requestAllRuntimePermissions()
+                                            }
+                                        }
+
+                                        override fun onPermissionRequest(request: PermissionRequest?) {
+                                            request?.grant(request.resources)
+                                        }
+                                    }
+
+                                    loadUrl(homeUrl)
+                                    webViewRef = this
+                                }
                             }
-                        },
-                        onVerifyOtp = { otp ->
-                            vm.verifyOtp(otp) {
-                                showEnroll = vm.uiState.value.enrolledDeviceId == null
-                            }
-                        },
-                        onResetOtp = vm::resetOtpFlow,
-                        onRecoverWithCode = { phone, code ->
-                            vm.recoverWithCode(phone, code) { currentTab = "recover" }
-                        },
-                        onBackToWelcome = { showWelcome = true }
-                    )
-                } else if (showEnroll) {
-                    EnrollScreen(
-                        state = state,
-                        onEnroll = { name, loc, notif, bg ->
-                            vm.enrollCurrentPhone(name, loc, notif, bg) {
-                                showEnroll = false
-                                currentTab = "home"
-                            }
+                        )
+
+                        if (isLoading) {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                            )
                         }
-                    )
-                } else {
-                    Scaffold(
-                        bottomBar = {
-                            NavigationBar {
-                                NavigationBarItem(
-                                    selected = currentTab == "home",
-                                    onClick = { currentTab = "home" },
-                                    icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                                    label = { Text("Home") }
-                                )
-                                NavigationBarItem(
-                                    selected = currentTab == "devices",
-                                    onClick = { currentTab = "devices" },
-                                    icon = { Icon(Icons.Default.PhoneAndroid, contentDescription = "Devices") },
-                                    label = { Text("Devices") }
-                                )
-                                NavigationBarItem(
-                                    selected = currentTab == "recover",
-                                    onClick = { currentTab = "recover" },
-                                    icon = { Icon(Icons.Default.LocationOn, contentDescription = "Recover") },
-                                    label = { Text("Recover") }
-                                )
-                                NavigationBarItem(
-                                    selected = currentTab == "assistant",
-                                    onClick = { currentTab = "assistant" },
-                                    icon = { Icon(Icons.Default.Build, contentDescription = "AI") },
-                                    label = { Text("AI") }
-                                )
-                                NavigationBarItem(
-                                    selected = currentTab == "profile",
-                                    onClick = { currentTab = "profile" },
-                                    icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
-                                    label = { Text("Profile") }
-                                )
-                            }
-                        }
-                    ) { innerPadding ->
-                        Surface(modifier = Modifier.padding(innerPadding)) {
-                            when (currentTab) {
-                                "home" -> HomeTab(
-                                    state = state,
-                                    onLocateClick = { currentTab = "recover" },
-                                    onEnrollClick = { showEnroll = true },
-                                    onGenerateCodes = vm::generateRecoveryCodes,
-                                    onRefresh = vm::refreshDashboard
-                                )
-                                "devices" -> DevicesTab(
-                                    state = state,
-                                    onSelectForRecover = { dev ->
-                                        vm.selectDevice(dev)
-                                        currentTab = "recover"
-                                    },
-                                    onEnrollClick = { showEnroll = true }
-                                )
-                                "recover" -> RecoverTab(
-                                    state = state,
-                                    onSelectDevice = vm::selectDevice,
-                                    onLocateNow = vm::locateSelectedDevice,
-                                    onToggleLostMode = vm::toggleLostMode
-                                )
-                                "assistant" -> AssistantTab(state = state, onSend = vm::sendAiMessage)
-                                "profile" -> ProfileTab(
-                                    state = state,
-                                    onGenerateCodes = vm::generateRecoveryCodes,
-                                    onLogout = vm::logout
-                                )
+
+                        loadErrorMessage?.let { errText ->
+                            Surface(modifier = Modifier.fillMaxSize()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(24.dp),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        text = "Connection Unavailable",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = errText,
+                                        modifier = Modifier.padding(vertical = 12.dp),
+                                        textAlign = TextAlign.Center,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Button(onClick = {
+                                        loadErrorMessage = null
+                                        isLoading = true
+                                        webViewRef?.loadUrl(homeUrl)
+                                    }) {
+                                        Text("Retry")
+                                    }
+                                }
                             }
                         }
                     }

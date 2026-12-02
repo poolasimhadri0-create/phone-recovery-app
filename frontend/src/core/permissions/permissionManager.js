@@ -52,6 +52,14 @@ function currentSiteHost() {
 }
 
 export async function requestLocationPermissionExplicit() {
+  try {
+    if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.requestNativePermissions) {
+      window.UmrnAndroidBridge.requestNativePermissions();
+    }
+  } catch {
+    // Ignore bridge errors outside Android app
+  }
+
   if (typeof window !== 'undefined' && window.isSecureContext === false) {
     return {
       state: PERMISSION_STATE.SERVICES_DISABLED,

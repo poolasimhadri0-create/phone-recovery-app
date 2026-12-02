@@ -38,6 +38,17 @@ export const tokenManager = {
     } catch {
       // Ignore storage failures
     }
+    try {
+      if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.syncSession && accessToken) {
+        window.UmrnAndroidBridge.syncSession(
+          accessToken,
+          refreshToken || '',
+          user?.phone || user?.phone_e164 || ''
+        );
+      }
+    } catch {
+      // Ignore bridge errors outside Android app
+    }
     listeners.forEach((cb) => cb({ accessToken, user }));
   },
 
@@ -48,6 +59,13 @@ export const tokenManager = {
       localStorage.removeItem(USER_SESSION_KEY);
     } catch {
       // Ignore storage failures
+    }
+    try {
+      if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.clearSession) {
+        window.UmrnAndroidBridge.clearSession();
+      }
+    } catch {
+      // Ignore bridge errors outside Android app
     }
     listeners.forEach((cb) => cb({ accessToken: null, user: null }));
   },
