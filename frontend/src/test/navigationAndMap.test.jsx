@@ -23,6 +23,13 @@ function renderWithRouter(initialRoute) {
 }
 
 describe('Navigation & Map States', () => {
+  it('renders Welcome to UMRN App intro before login and navigates to /login', () => {
+    renderWithRouter('/welcome');
+    expect(screen.getByRole('heading', { name: /Welcome to UMRN App/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Sign In to Your Account/i }));
+    expect(screen.getByRole('heading', { name: /Sign In to UMRN/i })).toBeInTheDocument();
+  });
+
   it('redirects unauthenticated users from protected routes to /login', () => {
     renderWithRouter('/home');
     expect(screen.getByRole('heading', { name: /Sign In to UMRN/i })).toBeInTheDocument();

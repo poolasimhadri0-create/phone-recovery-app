@@ -5,20 +5,18 @@ import { useAuth } from '../auth/AuthContext';
 
 export function SplashScreen() {
   const navigate = useNavigate();
-  const { isAuthenticated, onboarded } = useAuth();
+  const { isAuthenticated } = useAuth();
 
   useEffect(() => {
     const timer = setTimeout(() => {
       if (isAuthenticated) {
         navigate('/home', { replace: true });
-      } else if (onboarded) {
-        navigate('/login', { replace: true });
       } else {
-        navigate('/onboarding', { replace: true });
+        navigate('/welcome', { replace: true });
       }
-    }, 1100);
+    }, 950);
     return () => clearTimeout(timer);
-  }, [isAuthenticated, onboarded, navigate]);
+  }, [isAuthenticated, navigate]);
 
   return (
     <main

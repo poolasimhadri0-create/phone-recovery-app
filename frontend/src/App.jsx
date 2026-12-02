@@ -17,11 +17,13 @@ import { OnboardingScreen } from './features/onboarding/OnboardingScreen';
 import { ProfileSettingsScreen } from './features/profile/ProfileSettingsScreen';
 import { RecoverMapScreen } from './features/recovery/RecoverMapScreen';
 import { SplashScreen } from './features/splash/SplashScreen';
+import { WelcomeScreen } from './features/welcome/WelcomeScreen';
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<SplashScreen />} />
+      <Route path="/welcome" element={<WelcomeScreen />} />
       <Route path="/onboarding" element={<OnboardingScreen />} />
       <Route path="/register" element={<RegisterScreen />} />
       <Route path="/verify-otp" element={<OtpVerifyScreen />} />

@@ -111,27 +111,40 @@ export function LoginScreen() {
   return (
     <main className="umrn-main-auth">
       <div className="umrn-card umrn-stack-md animate-fade-up">
-        <div className="umrn-row" style={{ gap: 10 }}>
-          <div
+        <div className="umrn-row-between" style={{ gap: 10 }}>
+          <div className="umrn-row" style={{ gap: 10 }}>
+            <div
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--color-primary-soft)',
+                color: 'var(--color-primary)',
+                display: 'grid',
+                placeItems: 'center',
+              }}
+              aria-hidden="true"
+            >
+              <ShieldCheck size={22} />
+            </div>
+            <div>
+              <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>Sign In to UMRN</h1>
+              <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                Access from your phone or another trusted device
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/welcome"
             style={{
-              width: 40,
-              height: 40,
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--color-primary-soft)',
+              fontSize: '0.78rem',
+              fontWeight: 600,
               color: 'var(--color-primary)',
-              display: 'grid',
-              placeItems: 'center',
+              whiteSpace: 'nowrap',
             }}
-            aria-hidden="true"
           >
-            <ShieldCheck size={22} />
-          </div>
-          <div>
-            <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>Sign In to UMRN</h1>
-            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              Access from your phone or another trusted device
-            </p>
-          </div>
+            ← Intro
+          </Link>
         </div>
 
         <div className="umrn-row" style={{ gap: 8 }}>
