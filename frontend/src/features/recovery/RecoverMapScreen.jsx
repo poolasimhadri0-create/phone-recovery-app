@@ -205,6 +205,42 @@ export function RecoverMapScreen() {
     }
   };
 
+  const handleActivateOnThisPhone = async () => {
+    if (!selectedDevice) return;
+    setLocating(true);
+    setNetworkError('');
+    setPermissionNotice('');
+    try {
+      const repo = getDeviceRepository();
+      const permRes = await requestLocationPermissionExplicit();
+      const granted = permRes.state === PERMISSION_STATE.GRANTED;
+      const updated = await repo.bindCurrentDevice(selectedDevice.deviceId, granted);
+      setDevices((prev) => prev.map((d) => (d.deviceId === updated.deviceId ? updated : d)));
+
+      if (granted && permRes.coords) {
+        const reported = await repo.reportLocation(selectedDevice.deviceId, permRes.coords);
+        setLocation(reported);
+        setDevices((prev) =>
+          prev.map((d) =>
+            d.deviceId === selectedDevice.deviceId
+              ? { ...d, online: true, lastSeen: reported?.timestamp || new Date().toISOString() }
+              : d
+          )
+        );
+        setPermissionNotice(`Live GPS connected for "${selectedDevice.deviceName}".`);
+      } else {
+        setPermissionNotice(
+          permRes.message ||
+            `"${selectedDevice.deviceName}" linked to this device. Allow Location to capture GPS coordinates.`
+        );
+      }
+    } catch (err) {
+      setNetworkError(err?.message || 'Unable to link this phone for live tracking.');
+    } finally {
+      setLocating(false);
+    }
+  };
+
   const hasCoords =
     location && typeof location.latitude === 'number' && typeof location.longitude === 'number';
   const directionsUrl = hasCoords
@@ -273,6 +309,28 @@ export function RecoverMapScreen() {
                 </div>
               )}
             </div>
+            {selectedDevice && !hasLocalDevicePrivateKey(selectedDevice.deviceId) && (
+              <div
+                style={{
+                  marginTop: 12,
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-surface-subtle)',
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                }}
+              >
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', flex: '1 1 200px' }}>
+                  Viewing from this phone? Connect this app install to turn <strong>{selectedDevice.deviceName}</strong> Online & send live GPS.
+                </span>
+                <SecondaryButton size="sm" loading={locating} onClick={handleActivateOnThisPhone}>
+                  Activate Live GPS on This Phone
+                </SecondaryButton>
+              </div>
+            )}
           </div>
 
           {permissionNotice && (

@@ -106,6 +106,31 @@ class DeviceRepository:
             .values(is_active=False, revoked_at=utc_now())
         )
 
+    def bind_new_credential(
+        self,
+        device: Device,
+        *,
+        public_key: str,
+        key_algorithm: str,
+        location_granted: Optional[bool] = None,
+    ) -> None:
+        now = utc_now()
+        self.revoke_all_credentials(device.id)
+        device.public_key = public_key
+        device.last_seen_at = now
+        device.updated_at = now
+        if location_granted is not None:
+            device.location_permitted = location_granted
+        cred = DeviceCredential(
+            device_id_fk=device.id,
+            key_algorithm=key_algorithm,
+            public_key_pem=public_key,
+            fingerprint_sha256=hash_token_sha256(public_key),
+            is_active=True,
+        )
+        self.db.add(cred)
+        self.db.flush()
+
     def remove_device(self, device: Device) -> None:
         now = utc_now()
         self.revoke_all_credentials(device.id)

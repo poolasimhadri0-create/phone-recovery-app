@@ -20,6 +20,7 @@ import {
   StatusBadge,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
+import { hasLocalDevicePrivateKey } from '../../core/crypto/deviceCrypto';
 import {
   PERMISSION_STATE,
   requestLocationPermissionExplicit,
@@ -97,6 +98,31 @@ export function DeviceDetailsScreen() {
       setDevice(updated);
     } catch (err) {
       setError(err?.message || 'Unable to update battery telemetry permission.');
+    } finally {
+      setPermBusy(false);
+    }
+  };
+
+  const handleActivateLiveOnThisPhone = async () => {
+    if (!device) return;
+    setPermBusy(true);
+    setPermMessage('');
+    setError('');
+    try {
+      const permRes = await requestLocationPermissionExplicit();
+      const granted = permRes.state === PERMISSION_STATE.GRANTED;
+      const repo = getDeviceRepository();
+      let updated = await repo.bindCurrentDevice(device.deviceId, granted);
+      if (granted && permRes.coords) {
+        await repo.reportLocation(device.deviceId, permRes.coords).catch(() => {});
+        updated = await repo.getDevice(device.deviceId);
+        setPermMessage('This phone is now Online and live GPS location is synced.');
+      } else {
+        setPermMessage(permRes.message || 'Linked to this app install. Device is now Online.');
+      }
+      setDevice(updated);
+    } catch (err) {
+      setError(err?.message || 'Unable to activate live tracking on this phone.');
     } finally {
       setPermBusy(false);
     }
@@ -209,6 +235,27 @@ export function DeviceDetailsScreen() {
           {/* Transparent Permissions */}
           <section className="umrn-card umrn-stack-sm">
             <h2 className="umrn-section-title">Transparent Permissions</h2>
+            {!hasLocalDevicePrivateKey(device.deviceId) && (
+              <div
+                className="umrn-row-between umrn-wrap"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--color-primary-soft)',
+                  marginBottom: 4,
+                }}
+              >
+                <div style={{ flex: '1 1 200px' }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>This Phone Not Linked Here Yet</div>
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    Connect this app install to turn {device.deviceName} Online & enable live/background GPS.
+                  </div>
+                </div>
+                <PrimaryButton size="sm" loading={permBusy} onClick={handleActivateLiveOnThisPhone}>
+                  Activate Live Tracking
+                </PrimaryButton>
+              </div>
+            )}
             <div className="umrn-row-between umrn-wrap">
               <div>
                 <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Location Access</div>

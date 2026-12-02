@@ -10,6 +10,14 @@ class DevicePermissionsPayload(BaseModel):
     battery_permitted: bool = False
 
 
+def _validate_public_key_pem(v: str) -> str:
+    if "PRIVATE KEY" in v.upper():
+        raise ValueError("Private keys must never be sent to or stored by the backend.")
+    if "PUBLIC KEY" not in v.upper():
+        raise ValueError("public_key must be a valid PEM-encoded PUBLIC KEY.")
+    return v.strip()
+
+
 class DeviceEnrollRequest(BaseModel):
     device_name: str = Field(..., min_length=1, max_length=120)
     platform: Literal["Android", "iOS", "Web", "Other"] = "Android"
@@ -27,11 +35,18 @@ class DeviceEnrollRequest(BaseModel):
     @field_validator("public_key")
     @classmethod
     def reject_private_keys(cls, v: str) -> str:
-        if "PRIVATE KEY" in v.upper():
-            raise ValueError("Private keys must never be sent to or stored by the backend.")
-        if "PUBLIC KEY" not in v.upper():
-            raise ValueError("public_key must be a valid PEM-encoded PUBLIC KEY.")
-        return v.strip()
+        return _validate_public_key_pem(v)
+
+
+class DeviceBindKeyRequest(BaseModel):
+    public_key: str = Field(..., min_length=32, max_length=4096)
+    key_algorithm: Literal["ED25519", "ECDSA_P256", "RSA_SHA256"] = "ECDSA_P256"
+    location_granted: Optional[bool] = None
+
+    @field_validator("public_key")
+    @classmethod
+    def reject_private_keys(cls, v: str) -> str:
+        return _validate_public_key_pem(v)
 
 
 class LocationSnapshotResponse(BaseModel):

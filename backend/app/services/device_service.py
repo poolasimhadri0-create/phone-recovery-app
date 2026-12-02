@@ -10,6 +10,7 @@ from app.models.device import Device
 from app.repositories.device_repository import DeviceRepository
 from app.repositories.security_repository import SecurityRepository
 from app.schemas.device import (
+    DeviceBindKeyRequest,
     DeviceEnrollRequest,
     DevicePermissionsPayload,
     DeviceResponse,
@@ -200,5 +201,31 @@ class DeviceService:
         now = utc_now()
         device.last_seen_at = now
         device.updated_at = now
+        self.db.commit()
+        return serialize_device(device)
+
+    def bind_device_key(self, *, owner_id: str, device_id: str, req: DeviceBindKeyRequest) -> DeviceResponse:
+        device = self.get_owned_device_entity(owner_id=owner_id, device_id=device_id)
+        self.repo.bind_new_credential(
+            device,
+            public_key=req.public_key,
+            key_algorithm=req.key_algorithm,
+            location_granted=req.location_granted,
+        )
+        self.security.add_security_event(
+            user_id=owner_id,
+            device_id=device.device_id,
+            event_type="DEVICE_KEY_REBOUND",
+            severity="info",
+            title=f"Live tracking linked to {device.display_name}",
+            description="Device public key re-bound from active app installation.",
+        )
+        self.security.add_audit_log(
+            actor_id=owner_id,
+            actor_type="user",
+            action="DEVICE_BIND_KEY",
+            resource=f"device:{device.device_id}",
+            outcome="success",
+        )
         self.db.commit()
         return serialize_device(device)

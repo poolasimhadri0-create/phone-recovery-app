@@ -74,6 +74,25 @@ export const prodDeviceRepository = {
     return normalizeDevice(payload?.device || payload);
   },
 
+  async bindCurrentDevice(deviceId, locationGranted = true) {
+    const { publicKeyPem, privateJwk } = await generateDeviceEnrollmentKeypair();
+    const payload = await apiClient.post(API_ENDPOINTS.DEVICE_BIND_KEY(deviceId), {
+      public_key: publicKeyPem,
+      key_algorithm: 'ECDSA_P256',
+      location_granted: Boolean(locationGranted),
+    });
+    const normalized = normalizeDevice(payload?.device || payload);
+    bindEnrolledDevicePrivateKey(normalized.deviceId, privateJwk);
+    try {
+      if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.onDeviceEnrolled) {
+        window.UmrnAndroidBridge.onDeviceEnrolled(normalized.deviceId);
+      }
+    } catch {
+      // Ignore bridge error outside Android WebView
+    }
+    return normalized;
+  },
+
   async requestRemoteLocate(deviceId) {
     const payload = await apiClient.post(API_ENDPOINTS.DEVICE_LOCATE_REQUEST(deviceId), {});
     return {

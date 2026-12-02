@@ -66,6 +66,7 @@ export const API_ENDPOINTS = {
   DEVICE_DELETE: (deviceId) => `/api/v1/devices/${encodeURIComponent(deviceId)}`,
   DEVICE_PERMISSIONS: (deviceId) => `/api/v1/devices/${encodeURIComponent(deviceId)}/permissions`,
   DEVICE_HEARTBEAT: (deviceId) => `/api/v1/devices/${encodeURIComponent(deviceId)}/heartbeat`,
+  DEVICE_BIND_KEY: (deviceId) => `/api/v1/devices/${encodeURIComponent(deviceId)}/bind-key`,
   DEVICE_LOCATE_REQUEST: (deviceId) =>
     `/api/v1/devices/${encodeURIComponent(deviceId)}/locate-request`,
 

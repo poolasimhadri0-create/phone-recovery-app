@@ -208,3 +208,33 @@ def test_location_ingestion_validation_replay_freshness_and_lost_mode(client, db
     assert ping.status_code == 200
     assert ping.json()["device_id"] == device_id
     assert ping.json()["last_location"]["latitude"] == 17.385
+
+    # Re-binding public key on reinstall/new APK turns device online and accepts new signatures
+    priv_new, pub_new = generate_ed25519_pem_pair()
+    rebind = client.post(
+        f"/api/v1/devices/{device_id}/bind-key",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"public_key": pub_new, "key_algorithm": "ED25519", "location_granted": True},
+    )
+    assert rebind.status_code == 200
+    assert rebind.json()["online"] is True
+    assert rebind.json()["location_permitted"] is True
+
+    ts2 = datetime.now(timezone.utc)
+    nonce2 = "nonce-rebound-002"
+    canon2 = f"{device_id}:17.445000:78.378000:{int(ts2.timestamp())}:{nonce2}".encode("utf-8")
+    sig2 = base64.b64encode(priv_new.sign(canon2)).decode("utf-8")
+    ing2 = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "latitude": 17.445,
+            "longitude": 78.378,
+            "timestamp": ts2.isoformat(),
+            "source": "Fused GPS",
+            "nonce": nonce2,
+            "signature_b64": sig2,
+        },
+    )
+    assert ing2.status_code == 201
+    assert ing2.json()["signature_verified"] is True

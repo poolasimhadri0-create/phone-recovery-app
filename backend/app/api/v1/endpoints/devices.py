@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.dependencies.auth import AuthContext, get_current_auth
 from app.schemas.device import (
+    DeviceBindKeyRequest,
     DeviceEnrollRequest,
     DeviceListResponse,
     DevicePermissionsPayload,
@@ -71,3 +72,13 @@ def device_heartbeat(
     db: Session = Depends(get_db),
 ):
     return DeviceService(db).record_heartbeat(owner_id=auth.user.id, device_id=device_id)
+
+
+@router.post("/{device_id}/bind-key", response_model=DeviceResponse)
+def bind_device_key(
+    device_id: str,
+    req: DeviceBindKeyRequest,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    return DeviceService(db).bind_device_key(owner_id=auth.user.id, device_id=device_id, req=req)
