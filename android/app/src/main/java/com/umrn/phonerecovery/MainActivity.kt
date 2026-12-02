@@ -26,13 +26,18 @@ class MainActivity : ComponentActivity() {
                 val vm: UmrnViewModel = viewModel()
                 val state by vm.uiState.collectAsState()
                 var currentTab by remember { mutableStateOf("home") }
+                var showWelcome by remember { mutableStateOf(!state.isAuthenticated) }
                 var showEnroll by remember { mutableStateOf(false) }
 
-                if (!state.isAuthenticated) {
+                if (!state.isAuthenticated && showWelcome) {
+                    WelcomeScreen(
+                        onContinueToLogin = { showWelcome = false }
+                    )
+                } else if (!state.isAuthenticated) {
                     AuthScreen(
                         state = state,
-                        onRequestOtp = { phone, activity ->
-                            vm.requestOtp(phone, activity) {
+                        onRequestOtp = { phone, email, channel, activity ->
+                            vm.requestOtp(phone, email, channel, activity) {
                                 showEnroll = vm.uiState.value.enrolledDeviceId == null
                             }
                         },
@@ -44,13 +49,14 @@ class MainActivity : ComponentActivity() {
                         onResetOtp = vm::resetOtpFlow,
                         onRecoverWithCode = { phone, code ->
                             vm.recoverWithCode(phone, code) { currentTab = "recover" }
-                        }
+                        },
+                        onBackToWelcome = { showWelcome = true }
                     )
                 } else if (showEnroll) {
                     EnrollScreen(
                         state = state,
-                        onEnroll = { name, loc, notif ->
-                            vm.enrollCurrentPhone(name, loc, notif) {
+                        onEnroll = { name, loc, notif, bg ->
+                            vm.enrollCurrentPhone(name, loc, notif, bg) {
                                 showEnroll = false
                                 currentTab = "home"
                             }

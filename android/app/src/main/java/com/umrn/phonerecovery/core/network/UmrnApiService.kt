@@ -13,6 +13,12 @@ import retrofit2.http.*
 import java.util.concurrent.TimeUnit
 
 interface UmrnApiService {
+    @POST("api/v1/auth/email-otp/request")
+    suspend fun requestEmailOtp(@Body body: EmailOtpRequest): DevOtpIssuedResponse
+
+    @POST("api/v1/auth/email-otp/verify")
+    suspend fun verifyEmailOtp(@Body body: EmailOtpVerifyRequest): TokenPairResponse
+
     @POST("api/v1/auth/whatsapp-otp/request")
     suspend fun requestWhatsAppOtp(@Body body: DevOtpRequest): DevOtpIssuedResponse
 

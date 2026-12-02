@@ -15,7 +15,7 @@
     <application
         android:name=".UmrnApplication"
         android:allowBackup="false"
-        android:label="PHONE RECOVERY UMRN"
+        android:label="Mobile Recovery"
         android:supportsRtl="true"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar"
         android:usesCleartextTraffic="true">

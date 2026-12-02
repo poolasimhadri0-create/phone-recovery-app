@@ -21,6 +21,20 @@ data class DevOtpVerifyRequest(
     @SerializedName("accepted_terms") val acceptedTerms: Boolean = true
 )
 
+data class EmailOtpRequest(
+    @SerializedName("phone_e164") val phoneE164: String,
+    val email: String,
+    @SerializedName("accepted_terms") val acceptedTerms: Boolean = true
+)
+
+data class EmailOtpVerifyRequest(
+    @SerializedName("phone_e164") val phoneE164: String,
+    val email: String,
+    val otp: String,
+    @SerializedName("challenge_id") val challengeId: String,
+    @SerializedName("accepted_terms") val acceptedTerms: Boolean = true
+)
+
 data class FirebaseTokenRequest(
     @SerializedName("firebase_token") val firebaseToken: String,
     @SerializedName("accepted_terms") val acceptedTerms: Boolean = true,

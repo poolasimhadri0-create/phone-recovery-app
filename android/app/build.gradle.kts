@@ -17,9 +17,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Configure your backend URL (10.0.2.2 for Android Emulator, LAN IP or HTTPS domain for physical OPPO F29)
-        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8000\"")
-        buildConfigField("String", "OTP_CHANNEL", "\"whatsapp\"")
+        // Configure your backend URL (10.0.2.2 for Android Emulator, LAN IP or HTTPS domain for physical device)
+        buildConfigField("String", "API_BASE_URL", "\"https://mobile-recovery.13.236.98.100.sslip.io\"")
+        buildConfigField("String", "OTP_CHANNEL", "\"email\"")
         buildConfigField("boolean", "USE_DEV_OTP_AUTH", "false")
     }
 
@@ -63,6 +63,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.8.5")
+    implementation("com.google.android.material:material:1.12.0")
 
     // Networking
     implementation("com.squareup.retrofit2:retrofit:2.11.0")

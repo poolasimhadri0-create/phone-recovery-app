@@ -42,6 +42,8 @@ data class ChatItem(val role: String, val content: String)
 data class UmrnUiState(
     val isAuthenticated: Boolean = false,
     val phoneE164: String = "",
+    val email: String = "",
+    val otpChannel: String = BuildConfig.OTP_CHANNEL,
     val enrolledDeviceId: String? = null,
     val otpChallengeId: String? = null,
     val devOtpHint: String? = null,
@@ -85,28 +87,40 @@ class UmrnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun requestOtp(phoneE164: String, activity: Activity?, onAutoVerified: (() -> Unit)? = null) {
+    fun requestOtp(
+        phoneE164: String,
+        email: String = "",
+        channel: String = BuildConfig.OTP_CHANNEL,
+        activity: Activity? = null,
+        onAutoVerified: (() -> Unit)? = null
+    ) {
         val trimmedPhone = phoneE164.trim()
+        val trimmedEmail = email.trim().lowercase()
+        val activeChannel = channel.lowercase()
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null, statusMessage = null) }
-            if (BuildConfig.USE_DEV_OTP_AUTH || BuildConfig.OTP_CHANNEL == "whatsapp") {
+            if (BuildConfig.USE_DEV_OTP_AUTH || activeChannel == "email" || activeChannel == "whatsapp") {
                 try {
-                    val res = if (BuildConfig.USE_DEV_OTP_AUTH) {
-                        api.requestDevOtp(DevOtpRequest(phoneE164 = trimmedPhone))
-                    } else {
-                        api.requestWhatsAppOtp(DevOtpRequest(phoneE164 = trimmedPhone))
+                    val res = when {
+                        BuildConfig.USE_DEV_OTP_AUTH -> api.requestDevOtp(DevOtpRequest(phoneE164 = trimmedPhone))
+                        activeChannel == "email" -> api.requestEmailOtp(
+                            EmailOtpRequest(phoneE164 = trimmedPhone, email = trimmedEmail)
+                        )
+                        else -> api.requestWhatsAppOtp(DevOtpRequest(phoneE164 = trimmedPhone))
                     }
                     _uiState.update {
                         it.copy(
                             loading = false,
                             phoneE164 = trimmedPhone,
+                            email = trimmedEmail,
+                            otpChannel = activeChannel,
                             otpChallengeId = res.challengeId,
                             devOtpHint = res.devOtpCode,
                             statusMessage = res.message
                         )
                     }
                 } catch (e: Exception) {
-                    _uiState.update { it.copy(loading = false, error = e.message ?: "Failed to send OTP") }
+                    _uiState.update { it.copy(loading = false, error = parseApiError(e, "Failed to send OTP")) }
                 }
                 return@launch
             }
@@ -232,19 +246,27 @@ class UmrnViewModel(application: Application) : AndroidViewModel(application) {
     fun verifyOtp(otp: String, onSuccess: () -> Unit) {
         val challengeId = _uiState.value.otpChallengeId ?: return
         val phone = _uiState.value.phoneE164
+        val email = _uiState.value.email
+        val channel = _uiState.value.otpChannel
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null) }
-            if (BuildConfig.USE_DEV_OTP_AUTH || BuildConfig.OTP_CHANNEL == "whatsapp") {
+            if (BuildConfig.USE_DEV_OTP_AUTH || channel == "email" || channel == "whatsapp") {
                 try {
-                    val req = DevOtpVerifyRequest(
-                        phoneE164 = phone,
-                        otp = otp.trim(),
-                        challengeId = challengeId
-                    )
-                    val res = if (BuildConfig.USE_DEV_OTP_AUTH) {
-                        api.verifyDevOtp(req)
-                    } else {
-                        api.verifyWhatsAppOtp(req)
+                    val res = when {
+                        BuildConfig.USE_DEV_OTP_AUTH -> api.verifyDevOtp(
+                            DevOtpVerifyRequest(phoneE164 = phone, otp = otp.trim(), challengeId = challengeId)
+                        )
+                        channel == "email" -> api.verifyEmailOtp(
+                            EmailOtpVerifyRequest(
+                                phoneE164 = phone,
+                                email = email,
+                                otp = otp.trim(),
+                                challengeId = challengeId
+                            )
+                        )
+                        else -> api.verifyWhatsAppOtp(
+                            DevOtpVerifyRequest(phoneE164 = phone, otp = otp.trim(), challengeId = challengeId)
+                        )
                     }
                     session.saveSession(res.accessToken, res.refreshToken, res.user.phoneE164)
                     val initialCodes = if (res.user.unusedRecoveryCodesCount == 0) {
@@ -266,7 +288,7 @@ class UmrnViewModel(application: Application) : AndroidViewModel(application) {
                     refreshDashboard()
                     onSuccess()
                 } catch (e: Exception) {
-                    _uiState.update { it.copy(loading = false, error = e.message ?: "Invalid OTP") }
+                    _uiState.update { it.copy(loading = false, error = parseApiError(e, "Invalid OTP")) }
                 }
                 return@launch
             }
@@ -303,7 +325,27 @@ class UmrnViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun enrollCurrentPhone(deviceName: String, locationGranted: Boolean, notificationsGranted: Boolean, onSuccess: () -> Unit) {
+    private fun parseApiError(e: Exception, fallback: String): String {
+        if (e is retrofit2.HttpException) {
+            val raw = runCatching { e.response()?.errorBody()?.string() }.getOrNull()
+            if (!raw.isNullOrBlank()) {
+                val parsed = runCatching {
+                    com.google.gson.JsonParser.parseString(raw).asJsonObject
+                }.getOrNull()
+                val msg = parsed?.get("message")?.asString ?: parsed?.get("detail")?.asString
+                if (!msg.isNullOrBlank()) return msg
+            }
+        }
+        return e.localizedMessage ?: fallback
+    }
+
+    fun enrollCurrentPhone(
+        deviceName: String,
+        locationGranted: Boolean,
+        notificationsGranted: Boolean,
+        batteryPermitted: Boolean = false,
+        onSuccess: () -> Unit
+    ) {
         viewModelScope.launch {
             _uiState.update { it.copy(loading = true, error = null) }
             try {
@@ -317,7 +359,8 @@ class UmrnViewModel(application: Application) : AndroidViewModel(application) {
                         publicKey = pubPem,
                         permissions = DevicePermissionsDto(
                             locationGranted = locationGranted,
-                            notificationsGranted = notificationsGranted
+                            notificationsGranted = notificationsGranted,
+                            batteryPermitted = batteryPermitted
                         )
                     )
                 )
