@@ -123,6 +123,53 @@ export function getLocallyEnrolledDeviceIds() {
   return ids;
 }
 
+export function detectCurrentDeviceProfile() {
+  try {
+    if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.getDeviceInfoJson) {
+      const parsed = JSON.parse(window.UmrnAndroidBridge.getDeviceInfoJson());
+      if (parsed?.deviceName) {
+        return {
+          deviceName: String(parsed.deviceName),
+          platform: String(parsed.platform || 'Android'),
+          model: String(parsed.model || parsed.deviceName),
+          osVersion: String(parsed.osVersion || 'Android'),
+        };
+      }
+    }
+  } catch {
+    // Fallback to browser UA detection
+  }
+
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const androidMatch = ua.match(/Android\s+([\d.]+)/i);
+  if (androidMatch) {
+    const modelMatch = ua.match(/;\s*([^;)]+?)\s*(?:Build\/|\))/i);
+    const detectedModel =
+      modelMatch && modelMatch[1] && !/^K$/i.test(modelMatch[1].trim())
+        ? modelMatch[1].trim()
+        : 'Android Phone';
+    return {
+      deviceName: detectedModel,
+      platform: 'Android',
+      model: detectedModel,
+      osVersion: `Android ${androidMatch[1]}`,
+    };
+  }
+  if (/iPhone/i.test(ua)) {
+    return { deviceName: 'iPhone', platform: 'iOS', model: 'iPhone', osVersion: 'iOS' };
+  }
+  if (/iPad/i.test(ua)) {
+    return { deviceName: 'iPad', platform: 'iOS', model: 'iPad', osVersion: 'iPadOS' };
+  }
+  if (/Windows/i.test(ua)) {
+    return { deviceName: 'Windows Browser', platform: 'Web', model: 'Windows PC', osVersion: 'Windows' };
+  }
+  if (/Mac OS X|Macintosh/i.test(ua)) {
+    return { deviceName: 'Mac Browser', platform: 'Web', model: 'Mac', osVersion: 'macOS' };
+  }
+  return { deviceName: 'My Mobile Device', platform: 'Android', model: 'Smartphone', osVersion: 'Android' };
+}
+
 export async function signLocationPayload(deviceId, canonicalMessage) {
   let raw = null;
   try {

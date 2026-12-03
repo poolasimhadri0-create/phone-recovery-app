@@ -8,6 +8,7 @@ import {
   TextInput,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
+import { detectCurrentDeviceProfile } from '../../core/crypto/deviceCrypto';
 import {
   describePermissionBadge,
   getPermissionBlockedHint,
@@ -21,11 +22,12 @@ import { getDeviceRepository } from '../../data/repositories';
 
 export function EnrollDeviceScreen() {
   const navigate = useNavigate();
+  const [detectedProfile] = useState(() => detectCurrentDeviceProfile());
 
-  const [deviceName, setDeviceName] = useState('');
-  const [model, setModel] = useState('Android Smartphone');
-  const [platform, setPlatform] = useState('Android');
-  const [osVersion, setOsVersion] = useState('Android 15');
+  const [deviceName, setDeviceName] = useState(() => detectedProfile.deviceName);
+  const [model, setModel] = useState(() => detectedProfile.model);
+  const [platform, setPlatform] = useState(() => detectedProfile.platform);
+  const [osVersion, setOsVersion] = useState(() => detectedProfile.osVersion);
 
   const [locationState, setLocationState] = useState(PERMISSION_STATE.NOT_REQUESTED);
   const [locLoading, setLocLoading] = useState(false);
@@ -34,7 +36,7 @@ export function EnrollDeviceScreen() {
   const [notificationState, setNotificationState] = useState(PERMISSION_STATE.NOT_REQUESTED);
   const [notifLoading, setNotifLoading] = useState(false);
   const [notifMessage, setNotifMessage] = useState('');
-  const [backgroundConsent, setBackgroundConsent] = useState(false);
+  const [backgroundConsent, setBackgroundConsent] = useState(true);
 
   const [stepProgress, setStepProgress] = useState(0); // 0=idle, 1=registering, 2=securing, 3=done
   const [enrolledDevice, setEnrolledDevice] = useState(null);
@@ -53,17 +55,39 @@ export function EnrollDeviceScreen() {
   const handleRequestLocation = async () => {
     setLocLoading(true);
     setLocMessage('');
+    setError('');
     try {
       const res = await requestLocationPermissionExplicit();
       setLocationState(res.state);
       if (res.coords) {
         setCapturedCoords(res.coords);
       }
-      if (res.message) {
+      if (res.state === PERMISSION_STATE.GRANTED) {
+        setStepProgress(1);
+        const profile = {
+          deviceName: deviceName.trim() || detectedProfile.deviceName,
+          platform: platform || detectedProfile.platform,
+          model: model.trim() || detectedProfile.model,
+          osVersion: osVersion.trim() || detectedProfile.osVersion,
+        };
+        setDeviceName(profile.deviceName);
+        setStepProgress(2);
+        const { device } = await getDeviceRepository().autoMonitorCurrentDevice({
+          locationRes: res,
+          deviceProfile: profile,
+          notificationsGranted: notificationState === PERMISSION_STATE.GRANTED,
+          batteryPermitted: backgroundConsent,
+        });
+        setEnrolledDevice(device);
+        setStepProgress(3);
+      } else if (res.message) {
         setLocMessage(res.message);
       } else if (res.state === PERMISSION_STATE.PERMANENTLY_DENIED || res.state === PERMISSION_STATE.DENIED) {
         setLocMessage(getPermissionBlockedHint('location'));
       }
+    } catch (err) {
+      setStepProgress(0);
+      setLocMessage(err?.message || 'Unable to enable monitoring automatically. Try Complete Enrollment below.');
     } finally {
       setLocLoading(false);
     }
@@ -90,7 +114,8 @@ export function EnrollDeviceScreen() {
   const handleEnroll = async (e) => {
     e.preventDefault();
     setError('');
-    if (!deviceName.trim()) {
+    const effectiveName = deviceName.trim() || detectedProfile.deviceName;
+    if (!effectiveName) {
       setError('Please enter a recognizable name for this smartphone.');
       return;
     }
@@ -99,23 +124,21 @@ export function EnrollDeviceScreen() {
     try {
       setStepProgress(2);
       const repo = getDeviceRepository();
-      const created = await repo.enrollDevice({
-        deviceName: deviceName.trim(),
-        platform,
-        model: model.trim() || 'Smartphone',
-        osVersion: osVersion.trim(),
-        permissions: {
-          locationGranted: locationState === PERMISSION_STATE.GRANTED,
-          locationState,
-          notificationsGranted: notificationState === PERMISSION_STATE.GRANTED,
-          batteryPermitted: backgroundConsent,
-          backgroundLocationConsented: backgroundConsent,
+      const { device } = await repo.autoMonitorCurrentDevice({
+        locationRes:
+          locationState === PERMISSION_STATE.GRANTED
+            ? { state: PERMISSION_STATE.GRANTED, coords: capturedCoords }
+            : null,
+        deviceProfile: {
+          deviceName: effectiveName,
+          platform,
+          model: model.trim() || detectedProfile.model,
+          osVersion: osVersion.trim() || detectedProfile.osVersion,
         },
+        notificationsGranted: notificationState === PERMISSION_STATE.GRANTED,
+        batteryPermitted: backgroundConsent,
       });
-      if (capturedCoords && locationState === PERMISSION_STATE.GRANTED) {
-        await repo.reportLocation(created.deviceId, capturedCoords).catch(() => {});
-      }
-      setEnrolledDevice(created);
+      setEnrolledDevice(device);
       setStepProgress(3);
     } catch (err) {
       setStepProgress(0);
@@ -197,6 +220,7 @@ export function EnrollDeviceScreen() {
               >
                 <option value="Android">Android</option>
                 <option value="iOS">iOS</option>
+                <option value="Web">Web Browser</option>
                 <option value="Other">Other Mobile</option>
               </select>
             </div>

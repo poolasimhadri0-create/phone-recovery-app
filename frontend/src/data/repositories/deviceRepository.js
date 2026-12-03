@@ -2,6 +2,7 @@ import { apiClient } from '../../core/api/apiClient';
 import { API_ENDPOINTS } from '../../core/config/env';
 import {
   bindEnrolledDevicePrivateKey,
+  detectCurrentDeviceProfile,
   generateDeviceEnrollmentKeypair,
   signLocationPayload,
 } from '../../core/crypto/deviceCrypto';
@@ -91,6 +92,57 @@ export const prodDeviceRepository = {
       // Ignore bridge error outside Android WebView
     }
     return normalized;
+  },
+
+  async autoMonitorCurrentDevice({
+    locationRes,
+    deviceProfile,
+    notificationsGranted = false,
+    batteryPermitted = true,
+  } = {}) {
+    const profile = deviceProfile?.deviceName?.trim()
+      ? deviceProfile
+      : detectCurrentDeviceProfile();
+    const granted = Boolean(locationRes?.state === 'granted' || locationRes === true);
+    const existingList = await this.listDevices().catch(() => []);
+    const targetName = profile.deviceName.trim().toLowerCase();
+    const matched = existingList.find(
+      (d) =>
+        (d.deviceName || '').trim().toLowerCase() === targetName ||
+        (d.model || '').trim().toLowerCase() === targetName
+    );
+
+    let device;
+    if (matched) {
+      device = await this.bindCurrentDevice(matched.deviceId, granted);
+      if (notificationsGranted || batteryPermitted) {
+        device = await this.updatePermissions(matched.deviceId, {
+          locationGranted: granted,
+          notificationsGranted: Boolean(notificationsGranted),
+          batteryPermitted: Boolean(batteryPermitted),
+        }).catch(() => device);
+      }
+    } else {
+      device = await this.enrollDevice({
+        deviceName: profile.deviceName.trim(),
+        platform: profile.platform || 'Android',
+        model: profile.model || profile.deviceName.trim(),
+        osVersion: profile.osVersion || '',
+        permissions: {
+          locationGranted: granted,
+          notificationsGranted: Boolean(notificationsGranted),
+          batteryPermitted: Boolean(batteryPermitted),
+          backgroundLocationConsented: Boolean(batteryPermitted),
+        },
+      });
+    }
+
+    if (granted && locationRes?.coords) {
+      await this.reportLocation(device.deviceId, locationRes.coords).catch(() => {});
+      device = await this.getDevice(device.deviceId).catch(() => device);
+    }
+
+    return { device, reconnected: Boolean(matched) };
   },
 
   async requestRemoteLocate(deviceId) {

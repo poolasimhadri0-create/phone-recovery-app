@@ -26,6 +26,11 @@ import {
   StatusBadge,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
+import { getLocallyEnrolledDeviceIds } from '../../core/crypto/deviceCrypto';
+import {
+  PERMISSION_STATE,
+  requestLocationPermissionExplicit,
+} from '../../core/permissions/permissionManager';
 import { formatRelativeTime } from '../../data/models/umrnModels';
 import { getAuthRepository, getDeviceRepository, getSecurityRepository } from '../../data/repositories';
 import { useAuth } from '../auth/AuthContext';
@@ -43,6 +48,8 @@ export function HomeDashboardScreen() {
   const [codesError, setCodesError] = useState('');
   const [showAllCodes, setShowAllCodes] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
+  const [monitorBusy, setMonitorBusy] = useState(false);
+  const [monitorNotice, setMonitorNotice] = useState('');
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -249,10 +256,10 @@ export function HomeDashboardScreen() {
             <div className="umrn-row-between umrn-wrap" style={{ gap: 10 }}>
               <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                 {codesBusy
-                  ? 'Generating your emergency recovery code...'
+                  ? 'Generating your UMRN recovery code...'
                   : unusedCodesCount > 0
-                    ? `You have ${unusedCodesCount} active single-use recovery code(s) saved. Generate new ones anytime if needed.`
-                    : 'Generate a single-use recovery ID so you can sign in even if you lose your phone.'}
+                    ? 'Your permanent 4-letter UMRN code is active. Generate a new one anytime if needed.'
+                    : 'Generate a 4-letter UMRN recovery code so you can sign in from another phone anytime.'}
               </span>
               <SecondaryButton size="sm" icon={KeyRound} loading={codesBusy} onClick={handleIssueCodes}>
                 {unusedCodesCount > 0 ? 'Generate New Code' : 'Generate Recovery Code'}
@@ -305,6 +312,33 @@ export function HomeDashboardScreen() {
             >
               Locate My Phone
             </PrimaryButton>
+            {getLocallyEnrolledDeviceIds().length === 0 && (
+              <SecondaryButton
+                icon={Smartphone}
+                loading={monitorBusy}
+                onClick={async () => {
+                  setMonitorBusy(true);
+                  setMonitorNotice('');
+                  try {
+                    const res = await requestLocationPermissionExplicit();
+                    if (res.state !== PERMISSION_STATE.GRANTED) {
+                      setMonitorNotice(res.message || 'Allow Location to start automatic monitoring on this phone.');
+                      return;
+                    }
+                    const { device } = await getDeviceRepository().autoMonitorCurrentDevice({ locationRes: res });
+                    setMonitorNotice(`Monitoring active for ${device.deviceName} (Online & live GPS synced).`);
+                    await loadDashboard();
+                  } catch (err) {
+                    setMonitorNotice(err?.message || 'Could not start automatic phone monitoring.');
+                  } finally {
+                    setMonitorBusy(false);
+                  }
+                }}
+                style={{ background: 'rgba(255,255,255,0.2)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.45)' }}
+              >
+                Turn On Location & Monitor
+              </SecondaryButton>
+            )}
             <SecondaryButton
               icon={Bot}
               onClick={() => navigate('/assistant')}
@@ -313,6 +347,11 @@ export function HomeDashboardScreen() {
               Ask AI Assistant
             </SecondaryButton>
           </div>
+          {monitorNotice && (
+            <div style={{ marginTop: 10, fontSize: '0.82rem', color: '#ffffff', opacity: 0.95 }}>
+              {monitorNotice}
+            </div>
+          )}
         </section>
 
         {loading ? (

@@ -261,17 +261,34 @@ export function ProfileSettingsScreen() {
                         : getPermissionBlockedHint('location'))
                   );
                   if (res.state === PERMISSION_STATE.GRANTED) {
+                    const repo = getDeviceRepository();
                     const localIds = getLocallyEnrolledDeviceIds();
-                    await Promise.all(
-                      localIds.map((id) =>
-                        getDeviceRepository()
-                          .updatePermissions(id, {
-                            locationGranted: true,
-                            notificationsGranted: notifPerm === PERMISSION_STATE.GRANTED,
-                          })
-                          .catch(() => {})
-                      )
-                    );
+                    if (localIds.length === 0) {
+                      const { device } = await repo
+                        .autoMonitorCurrentDevice({
+                          locationRes: res,
+                          notificationsGranted: notifPerm === PERMISSION_STATE.GRANTED,
+                        })
+                        .catch(() => ({ device: null }));
+                      if (device) {
+                        setDeviceCount((c) => Math.max(c, 1));
+                        setPermFeedback(`Monitoring started for ${device.deviceName}.`);
+                      }
+                    } else {
+                      await Promise.all(
+                        localIds.map(async (id) => {
+                          await repo
+                            .updatePermissions(id, {
+                              locationGranted: true,
+                              notificationsGranted: notifPerm === PERMISSION_STATE.GRANTED,
+                            })
+                            .catch(() => {});
+                          if (res.coords) {
+                            await repo.reportLocation(id, res.coords).catch(() => {});
+                          }
+                        })
+                      );
+                    }
                   }
                 } finally {
                   setLocPermLoading(false);

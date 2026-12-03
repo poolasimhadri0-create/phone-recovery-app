@@ -39,6 +39,7 @@ describe('Auth Registration & Zero-IMEI Enrollment', () => {
     expect(screen.getByRole('heading', { name: /Device Information/i })).toBeInTheDocument();
     expect(screen.queryByLabelText(/IMEI/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Transparent Permission Setup/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Device Name/i).value.length).toBeGreaterThan(0);
   });
 
   it('displays issued emergency recovery code on RecoveryCodeSetupScreen', () => {

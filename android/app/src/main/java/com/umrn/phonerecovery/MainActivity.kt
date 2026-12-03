@@ -150,6 +150,25 @@ class MainActivity : ComponentActivity() {
                 requestAllRuntimePermissions()
             }
         }
+
+        @JavascriptInterface
+        fun getDeviceInfoJson(): String {
+            val manu = Build.MANUFACTURER.orEmpty().trim()
+            val model = Build.MODEL.orEmpty().trim()
+            val friendlyName = when {
+                model.isBlank() && manu.isBlank() -> "Android Device"
+                manu.isBlank() -> model
+                model.isBlank() -> manu
+                model.startsWith(manu, ignoreCase = true) -> model
+                else -> "${manu.uppercase()} $model"
+            }
+            return org.json.JSONObject().apply {
+                put("deviceName", friendlyName)
+                put("platform", "Android")
+                put("model", friendlyName)
+                put("osVersion", "Android ${Build.VERSION.RELEASE ?: "14"}")
+            }.toString()
+        }
     }
 
     private fun requestAllRuntimePermissions() {
