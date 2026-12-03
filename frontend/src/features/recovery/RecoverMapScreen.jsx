@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Crosshair,
@@ -41,6 +41,16 @@ export function RecoverMapScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [locating, setLocating] = useState(false);
   const [networkError, setNetworkError] = useState('');
+  const locateRunRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      locateRunRef.current += 1;
+    };
+  }, []);
 
   const selectedDevice = devices.find((d) => d.deviceId === selectedId) || devices[0] || null;
 
@@ -135,18 +145,20 @@ export function RecoverMapScreen() {
 
   const handleLocateMyPhone = async () => {
     if (!selectedDevice) return;
+    const runId = ++locateRunRef.current;
     setLocating(true);
     setNetworkError('');
     setPermissionNotice('');
     try {
       const repo = getDeviceRepository();
-      if (!selectedDevice.locationPermitted) {
+      const hasLocalKey = hasLocalDevicePrivateKey(selectedDevice.deviceId);
+      if (hasLocalKey && !selectedDevice.locationPermitted) {
         await handleReviewPermission();
         return;
       }
 
       // If this browser holds the enrolled device private key, capture explicit GPS/Wi-Fi & report signed update
-      if (hasLocalDevicePrivateKey(selectedDevice.deviceId)) {
+      if (hasLocalKey) {
         const permRes = await requestLocationPermissionExplicit();
         if (permRes.state === PERMISSION_STATE.GRANTED) {
           if (permRes.coords) {
@@ -159,6 +171,7 @@ export function RecoverMapScreen() {
                   : d
               )
             );
+            setPermissionNotice(`Live GPS updated for "${selectedDevice.deviceName}".`);
             return;
           }
           setPermissionNotice(
@@ -177,31 +190,85 @@ export function RecoverMapScreen() {
         return;
       }
 
+      const previousTimestamp =
+        location?.serverReceivedAt || location?.timestamp || selectedDevice?.lastSeen || null;
+
+      // Cross-device recovery ping (Phone #2 -> Backend -> Phone #1 via live WebSocket / FCM / Heartbeat)
       const pingResult = await repo.requestRemoteLocate(selectedDevice.deviceId);
-      if (pingResult?.lastLocation) {
-        setLocation(pingResult.lastLocation);
-      } else {
-        const fresh = await repo.getLastLocation(selectedDevice.deviceId);
-        setLocation(fresh);
+      const initialLocation =
+        pingResult?.lastLocation || (await repo.getLastLocation(selectedDevice.deviceId).catch(() => null));
+      if (initialLocation) {
+        setLocation(initialLocation);
       }
 
-      if (pingResult?.ping_dispatched) {
-        setPermissionNotice(pingResult.note);
-        // Poll once shortly after wake-up ping for fresh Android GPS arrival
-        setTimeout(async () => {
-          const updated = await repo.getLastLocation(selectedDevice.deviceId).catch(() => null);
-          if (updated) setLocation(updated);
-        }, 3000);
-      } else if (!pingResult?.lastLocation) {
+      const baselineTs =
+        initialLocation?.serverReceivedAt || initialLocation?.timestamp || previousTimestamp;
+
+      if (!selectedDevice.locationPermitted) {
+        setPermissionNotice(
+          `Location permission appears disabled on "${selectedDevice.deviceName}". Sending wake-up check anyway — ensure Location is ON in the Mobile Recovery app on that phone.`
+        );
+      } else {
         setPermissionNotice(
           pingResult?.note ||
-            `No location reported by "${selectedDevice.deviceName}" yet.`
+            `Locate signal sent to "${selectedDevice.deviceName}" — waiting for fresh GPS...`
+        );
+      }
+
+      // Poll up to 12 seconds for Phone #1's live GPS response
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        if (!mountedRef.current || locateRunRef.current !== runId) return;
+
+        const [updatedLoc, updatedDev] = await Promise.all([
+          repo.getLastLocation(selectedDevice.deviceId).catch(() => null),
+          repo.getDevice(selectedDevice.deviceId).catch(() => null),
+        ]);
+        if (!mountedRef.current || locateRunRef.current !== runId) return;
+
+        if (updatedDev) {
+          setDevices((prev) =>
+            prev.map((d) => (d.deviceId === updatedDev.deviceId ? updatedDev : d))
+          );
+        }
+
+        if (updatedLoc) {
+          const updatedTs = updatedLoc.serverReceivedAt || updatedLoc.timestamp || null;
+          const moved =
+            initialLocation &&
+            (updatedLoc.latitude !== initialLocation.latitude ||
+              updatedLoc.longitude !== initialLocation.longitude);
+          if (!baselineTs || (updatedTs && updatedTs !== baselineTs) || moved) {
+            setLocation(updatedLoc);
+            setDevices((prev) =>
+              prev.map((d) =>
+                d.deviceId === selectedDevice.deviceId
+                  ? {
+                      ...d,
+                      online: true,
+                      lastSeen: updatedLoc.timestamp || d.lastSeen,
+                    }
+                  : d
+              )
+            );
+            setPermissionNotice(`Live GPS location updated for "${selectedDevice.deviceName}".`);
+            return;
+          }
+        }
+      }
+
+      if (!mountedRef.current || locateRunRef.current !== runId) return;
+      if (!initialLocation) {
+        setPermissionNotice(
+          `No GPS report received from "${selectedDevice.deviceName}" yet. Open Mobile Recovery once on that phone and verify Location ("Allow all the time") and internet are ON.`
         );
       }
     } catch (err) {
       setNetworkError(err?.message || 'Could not reach device location endpoint.');
     } finally {
-      setLocating(false);
+      if (mountedRef.current && locateRunRef.current === runId) {
+        setLocating(false);
+      }
     }
   };
 

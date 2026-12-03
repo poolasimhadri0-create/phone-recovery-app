@@ -36,6 +36,22 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Persistent live WebSocket & location recovery service (works without FCM) -->
+        <service
+            android:name=".service.UmrnLiveMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <receiver
+            android:name=".service.UmrnBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- High-priority FCM receiver for LOCATE_NOW & LOST_MODE_ENABLED -->
         <service
             android:name=".service.UmrnMessagingService"

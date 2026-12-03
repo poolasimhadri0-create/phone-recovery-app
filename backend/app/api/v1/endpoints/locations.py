@@ -11,6 +11,7 @@ from app.core.rate_limit import rate_limiter
 from app.dependencies.auth import AuthContext, get_current_auth
 from app.schemas.device import LocationSnapshotResponse, NoLocationResponse
 from app.schemas.location import LocationHistoryResponse, LocationIngestRequest
+from app.services.locate_hub import locate_hub
 from app.services.location_service import LocationService
 
 router = APIRouter(prefix="/devices", tags=["Locations"])
@@ -37,7 +38,9 @@ async def ingest_location(
         f"loc:{auth.user.id}:{device_id}",
         settings.rate_limit_location_per_minute,
     )
-    return LocationService(db).ingest_location(owner_id=auth.user.id, device_id=device_id, req=req)
+    snapshot = LocationService(db).ingest_location(owner_id=auth.user.id, device_id=device_id, req=req)
+    locate_hub.clear_pending(device_id)
+    return snapshot
 
 
 @router.get(

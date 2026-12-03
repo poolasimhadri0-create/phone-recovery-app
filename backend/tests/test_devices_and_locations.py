@@ -238,3 +238,55 @@ def test_location_ingestion_validation_replay_freshness_and_lost_mode(client, db
     )
     assert ing2.status_code == 201
     assert ing2.json()["signature_verified"] is True
+
+    # Real-time locate hub: WS receives instant LOCATE_NOW, heartbeat sees pending flag until GPS arrives
+    with client.websocket_connect(f"/api/v1/devices/{device_id}/live-ws?token={token_a}") as ws:
+        hello = ws.receive_json()
+        assert hello["type"] == "connected"
+        assert hello["device_id"] == device_id
+
+        ping2 = client.post(
+            f"/api/v1/devices/{device_id}/locate-request",
+            headers={"Authorization": f"Bearer {token_a}"},
+        )
+        assert ping2.status_code == 200
+        assert ping2.json()["ping_dispatched"] is True
+        assert ping2.json()["ws_targeted"] >= 1
+
+        pushed = ws.receive_json()
+        assert pushed["action"] == "LOCATE_NOW"
+        assert pushed["device_id"] == device_id
+
+    hb_pending = client.post(
+        f"/api/v1/devices/{device_id}/heartbeat",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert hb_pending.status_code == 200
+    assert hb_pending.json()["locate_pending"] is True
+    assert hb_pending.json()["pending_command"] == "LOCATE_NOW"
+
+    ts3 = datetime.now(timezone.utc)
+    nonce3 = "nonce-ws-cleared-003"
+    canon3 = f"{device_id}:17.450000:78.380000:{int(ts3.timestamp())}:{nonce3}".encode("utf-8")
+    sig3 = base64.b64encode(priv_new.sign(canon3)).decode("utf-8")
+    ing3 = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "latitude": 17.45,
+            "longitude": 78.38,
+            "timestamp": ts3.isoformat(),
+            "source": "Mobile Recovery Live GPS",
+            "nonce": nonce3,
+            "signature_b64": sig3,
+        },
+    )
+    assert ing3.status_code == 201
+
+    hb_cleared = client.post(
+        f"/api/v1/devices/{device_id}/heartbeat",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert hb_cleared.status_code == 200
+    assert hb_cleared.json()["locate_pending"] is False
+    assert hb_cleared.json()["pending_command"] is None

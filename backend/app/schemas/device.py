@@ -91,6 +91,8 @@ class DeviceResponse(BaseModel):
     battery_permitted: bool
     battery_level: Optional[int] = None
     last_location: Optional[LocationSnapshotResponse] = None
+    locate_pending: bool = False
+    pending_command: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

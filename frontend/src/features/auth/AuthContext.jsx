@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { tokenManager } from '../../core/api/tokenManager';
+import { getLocallyEnrolledDeviceIds } from '../../core/crypto/deviceCrypto';
 import { getAuthRepository } from '../../data/repositories';
 
 const ONBOARDED_KEY = 'umrn_onboarding_completed';
@@ -45,10 +46,39 @@ export function AuthProvider({ children }) {
   };
 
   useEffect(() => {
+    const syncNativeBridge = (tokenValue, userValue) => {
+      if (typeof window === 'undefined' || !window.UmrnAndroidBridge) return;
+      if (tokenValue && window.UmrnAndroidBridge.syncSession) {
+        try {
+          window.UmrnAndroidBridge.syncSession(
+            tokenValue,
+            tokenManager.getRefreshToken() || '',
+            userValue?.phone || userValue?.phoneE164 || userValue?.phone_e164 || ''
+          );
+        } catch {
+          // Ignore Android bridge invocation errors
+        }
+      }
+      if (tokenValue && window.UmrnAndroidBridge.onDeviceEnrolled) {
+        const localDeviceIds = getLocallyEnrolledDeviceIds();
+        if (localDeviceIds.length > 0) {
+          try {
+            window.UmrnAndroidBridge.onDeviceEnrolled(localDeviceIds[0]);
+          } catch {
+            // Ignore Android bridge invocation errors
+          }
+        }
+      }
+    };
+
+    syncNativeBridge(tokenManager.getAccessToken(), tokenManager.getUserSession());
+
     return tokenManager.subscribe(({ accessToken: nextToken, user: nextUser }) => {
       setAccessToken(nextToken || null);
       setUser(nextUser || null);
-      if (!nextToken) {
+      if (nextToken) {
+        syncNativeBridge(nextToken, nextUser);
+      } else {
         setRecoveryCodes([]);
       }
     });

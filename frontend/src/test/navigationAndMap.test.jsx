@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { AppRoutes } from '../App';
@@ -9,6 +9,7 @@ import { AuthProvider } from '../features/auth/AuthContext';
 import { PERMISSION_STATE } from '../core/permissions/permissionManager';
 import { tokenManager } from '../core/api/tokenManager';
 import { LOCATION_FRESHNESS } from '../data/models/umrnModels';
+import * as repositories from '../data/repositories';
 
 function renderWithRouter(initialRoute) {
   return render(
@@ -95,5 +96,84 @@ describe('Navigation & Map States', () => {
     expect(toggleBtn).toHaveTextContent('Satellite');
     fireEvent.click(toggleBtn);
     expect(screen.getByRole('button', { name: /Switch to Satellite map view/i })).toHaveTextContent('Streets');
+  });
+
+  it('dispatches remote locate request and polls until Phone #1 live coordinates arrive', async () => {
+    tokenManager.setSession({
+      accessToken: 'recovery-token',
+      user: { name: 'Tester', phone: '+919390691063' },
+    });
+
+    const initialLoc = {
+      latitude: 12.91,
+      longitude: 77.61,
+      accuracyMeters: 45,
+      timestamp: '2026-12-03T06:00:00Z',
+      serverReceivedAt: '2026-12-03T06:00:01Z',
+      freshness: LOCATION_FRESHNESS.STALE,
+    };
+    const updatedLoc = {
+      latitude: 12.9716,
+      longitude: 77.5946,
+      accuracyMeters: 9,
+      timestamp: '2026-12-03T07:40:00Z',
+      serverReceivedAt: '2026-12-03T07:40:01Z',
+      freshness: LOCATION_FRESHNESS.LIVE,
+    };
+
+    const requestRemoteLocate = vi.fn().mockResolvedValue({
+      device_id: 'UMRN-DEV-REMOTE1',
+      ping_dispatched: true,
+      ws_targeted: 1,
+      lastLocation: initialLoc,
+      note: 'Live wake-up signal delivered to device channel; waiting for fresh GPS coordinates...',
+    });
+    const getLastLocation = vi
+      .fn()
+      .mockResolvedValueOnce(initialLoc)
+      .mockResolvedValue(updatedLoc);
+    const getDevice = vi.fn().mockResolvedValue({
+      deviceId: 'UMRN-DEV-REMOTE1',
+      deviceName: 'OPPO CPH2705',
+      online: true,
+      locationPermitted: true,
+      lastSeen: updatedLoc.timestamp,
+      lastLocation: updatedLoc,
+    });
+
+    const spy = vi.spyOn(repositories, 'getDeviceRepository').mockReturnValue({
+      listDevices: vi.fn().mockResolvedValue([
+        {
+          deviceId: 'UMRN-DEV-REMOTE1',
+          deviceName: 'OPPO CPH2705',
+          online: false,
+          locationPermitted: true,
+          lastSeen: initialLoc.timestamp,
+          lastLocation: initialLoc,
+        },
+      ]),
+      getLastLocation,
+      getDevice,
+      requestRemoteLocate,
+    });
+
+    try {
+      renderWithRouter('/recover');
+      const locateBtn = await screen.findByRole('button', { name: /Locate My Phone/i });
+      fireEvent.click(locateBtn);
+
+      await waitFor(() => {
+        expect(requestRemoteLocate).toHaveBeenCalledWith('UMRN-DEV-REMOTE1');
+      });
+
+      await waitFor(
+        () => {
+          expect(screen.getByText(/Live GPS location updated for "OPPO CPH2705"/i)).toBeInTheDocument();
+        },
+        { timeout: 5000 }
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

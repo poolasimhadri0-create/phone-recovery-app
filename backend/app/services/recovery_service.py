@@ -110,9 +110,12 @@ class RecoveryService:
         return serialize_device(device)
 
     def request_remote_locate(self, *, owner_id: str, device_id: str) -> dict:
+        from app.services.locate_hub import locate_hub
+
         device = self.device_service.get_owned_device_entity(owner_id=owner_id, device_id=device_id)
         all_tokens = self.security_repo.get_active_fcm_tokens(owner_id)
         device_tokens = [t for t in all_tokens if t.device_id == device.device_id]
+        ws_targeted = locate_hub.queue_and_push_locate(device.device_id, action="LOCATE_NOW")
 
         dispatched = 0
         for token_row in device_tokens:
@@ -148,11 +151,29 @@ class RecoveryService:
                 else "Device did not acknowledge FCM ping (may be offline or switched off)."
             )
         )
+        effective_note = note
+        if ws_targeted > 0:
+            effective_note = (
+                "Live wake-up signal delivered to device channel; waiting for fresh GPS coordinates..."
+            )
+        elif dispatched == 0 and online:
+            effective_note = (
+                "Device is online and queued for immediate check-in; polling for updated GPS coordinates..."
+            )
+        elif dispatched == 0:
+            effective_note = (
+                "Locate request queued on server; fresh GPS will upload automatically once the phone reconnects."
+            )
+            if snapshot is not None:
+                effective_note += " Showing latest stored coordinates meanwhile."
+
         return {
             "device_id": device.device_id,
-            "ping_dispatched": dispatched > 0,
+            "ping_dispatched": dispatched > 0 or ws_targeted > 0,
+            "ws_targeted": ws_targeted,
+            "locate_queued": True,
             "tokens_targeted": len(device_tokens),
             "device_online": online,
             "last_location": snapshot.model_dump(mode="json") if snapshot else None,
-            "note": note,
+            "note": effective_note,
         }

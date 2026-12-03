@@ -50,6 +50,7 @@ import com.umrn.phonerecovery.core.crypto.DeviceKeyManager
 import com.umrn.phonerecovery.data.model.RegisterFcmTokenRequest
 import com.umrn.phonerecovery.service.LocationCaptureHelper
 import com.umrn.phonerecovery.service.PeriodicHeartbeatWorker
+import com.umrn.phonerecovery.service.UmrnLiveMonitorService
 import com.umrn.phonerecovery.ui.theme.UmrnTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,6 +75,9 @@ class MainActivity : ComponentActivity() {
         }
         pendingGeoOrigin = null
         pendingGeoCallback = null
+        if (locGranted) {
+            UmrnLiveMonitorService.startIfReady(applicationContext)
+        }
 
         if (locGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val bgGranted = ContextCompat.checkSelfPermission(
@@ -104,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 )
                 if (!app.sessionStore.getEnrolledDeviceId().isNullOrBlank()) {
                     PeriodicHeartbeatWorker.schedule(applicationContext)
+                    UmrnLiveMonitorService.startIfReady(applicationContext)
                 }
             }
         }
@@ -112,6 +117,7 @@ class MainActivity : ComponentActivity() {
         fun clearSession() {
             val app = application as UmrnApplication
             app.sessionStore.clearSession()
+            UmrnLiveMonitorService.stop(applicationContext)
         }
 
         @JavascriptInterface
@@ -131,6 +137,7 @@ class MainActivity : ComponentActivity() {
             val app = application as UmrnApplication
             app.sessionStore.saveEnrolledDeviceId(deviceId)
             PeriodicHeartbeatWorker.schedule(applicationContext)
+            UmrnLiveMonitorService.startIfReady(applicationContext)
             registerFcmTokenIfAvailable(deviceId)
             lifecycleScope.launch(Dispatchers.IO) {
                 runCatching {
@@ -223,6 +230,7 @@ class MainActivity : ComponentActivity() {
             !app.sessionStore.getEnrolledDeviceId().isNullOrBlank()
         ) {
             PeriodicHeartbeatWorker.schedule(applicationContext)
+            UmrnLiveMonitorService.startIfReady(applicationContext)
         }
 
         onBackPressedDispatcher.addCallback(

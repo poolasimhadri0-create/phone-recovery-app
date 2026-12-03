@@ -48,6 +48,10 @@ data class AccountRecoveryRequest(
     @SerializedName("revoke_existing_sessions") val revokeExistingSessions: Boolean = false
 )
 
+data class RefreshTokenRequest(
+    @SerializedName("refresh_token") val refreshToken: String
+)
+
 data class UserSummary(
     val id: String,
     @SerializedName("phone_e164") val phoneE164: String,
@@ -112,7 +116,9 @@ data class DeviceDto(
     @SerializedName("lost_mode_message") val lostModeMessage: String?,
     @SerializedName("location_permitted") val locationPermitted: Boolean,
     @SerializedName("last_seen_at") val lastSeenAt: String?,
-    @SerializedName("last_location") val lastLocation: LocationSnapshotDto?
+    @SerializedName("last_location") val lastLocation: LocationSnapshotDto?,
+    @SerializedName("locate_pending") val locatePending: Boolean = false,
+    @SerializedName("pending_command") val pendingCommand: String? = null
 )
 
 data class DeviceListResponse(
@@ -136,6 +142,7 @@ data class LocatePingResponse(
     @SerializedName("tokens_targeted") val tokensTargeted: Int,
     @SerializedName("device_online") val deviceOnline: Boolean,
     @SerializedName("last_location") val lastLocation: LocationSnapshotDto?,
+    @SerializedName("ws_targeted") val wsTargeted: Int = 0,
     val note: String
 )
 
