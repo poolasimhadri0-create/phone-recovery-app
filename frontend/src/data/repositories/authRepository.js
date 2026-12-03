@@ -239,7 +239,7 @@ export const prodAuthRepository = {
         method,
         phone_e164: phoneE164,
         recovery_code: recoveryCode,
-        revoke_existing_sessions: true,
+        revoke_existing_sessions: false,
       },
       { skipAuth: true }
     );

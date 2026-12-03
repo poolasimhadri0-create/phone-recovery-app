@@ -74,7 +74,12 @@ export function LoginScreen() {
       return;
     }
     if (!recoveryCode.trim()) {
-      setError('Enter your backup recovery code.');
+      setError('Enter your saved UMRN recovery code.');
+      return;
+    }
+    const cleanCode = recoveryCode.trim().toUpperCase();
+    if (!/^[A-Z-]+$/.test(cleanCode)) {
+      setError('UMRN recovery code must contain only letters (e.g., UMRN-ABCD-EFGH).');
       return;
     }
 
@@ -83,7 +88,7 @@ export function LoginScreen() {
       await getAuthRepository().recoverAccount({
         countryCode,
         mobileNumber: normalizePhoneDigits(mobileNumber, countryCode),
-        recoveryCode: recoveryCode.trim(),
+        recoveryCode: cleanCode,
         method: 'recovery_code',
       });
       navigate('/home', { replace: true });
@@ -248,14 +253,14 @@ export function LoginScreen() {
 
           {mode === 'recovery' && (
             <TextInput
-              label="Backup Recovery Code"
+              label="UMRN Recovery Code (Letters Only)"
               name="recoveryCode"
               required
-              placeholder="UMRN-XXXX-XXXX"
+              placeholder="UMRN-ABCD-EFGH"
               value={recoveryCode}
-              onChange={(e) => setRecoveryCode(e.target.value)}
+              onChange={(e) => setRecoveryCode(e.target.value.toUpperCase().replace(/[^A-Z-]/g, ''))}
               prefix={<KeyRound size={16} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />}
-              hint="Use a saved emergency recovery code if you cannot receive SMS on your lost phone."
+              hint="Use your saved letters-only UMRN code to log in from any phone when your mobile is lost."
             />
           )}
 

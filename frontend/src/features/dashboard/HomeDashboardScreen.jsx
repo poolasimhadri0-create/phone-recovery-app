@@ -183,7 +183,7 @@ export function HomeDashboardScreen() {
               >
                 <div>
                   <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-primary)', textTransform: 'uppercase' }}>
-                    Primary Recovery ID (Single-Use)
+                    Permanent UMRN Code (Letters Only)
                   </div>
                   <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '0.05em' }}>
                     {recoveryCodes[0]}
@@ -204,21 +204,23 @@ export function HomeDashboardScreen() {
               </div>
 
               <div className="umrn-row-between umrn-wrap" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                <span>Remember or save this ID to sign in if your phone is lost and you cannot receive OTP.</span>
-                <button
-                  type="button"
-                  onClick={() => setShowAllCodes((v) => !v)}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: 0,
-                    color: 'var(--color-primary)',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {showAllCodes ? 'Hide all 8 codes' : `View all ${recoveryCodes.length} codes`}
-                </button>
+                <span>Remember this letters-only UMRN code. You can reuse it anytime on another mobile to find your lost phone.</span>
+                {recoveryCodes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCodes((v) => !v)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      color: 'var(--color-primary)',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {showAllCodes ? 'Hide backup codes' : `View all ${recoveryCodes.length} codes`}
+                  </button>
+                )}
               </div>
 
               {showAllCodes && (

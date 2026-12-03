@@ -173,7 +173,7 @@ export function ProfileSettingsScreen() {
               }}
             >
               <div>
-                Single-use backup recovery codes are issued by <code className="mono">/api/v1/auth/recovery-codes</code> and stored only as salted hashes on the server.
+                Your permanent letters-only UMRN code is issued by <code className="mono">/api/v1/auth/recovery-codes</code> and stays reusable anytime your phone is lost.
               </div>
               <div>
                 <SecondaryButton
@@ -194,7 +194,7 @@ export function ProfileSettingsScreen() {
                     }
                   }}
                 >
-                  Generate Single-Use Recovery Codes
+                  Generate New UMRN Code
                 </SecondaryButton>
               </div>
               {codesError && (

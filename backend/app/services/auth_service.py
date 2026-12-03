@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import secrets
 import time
 from datetime import timedelta
@@ -261,16 +262,16 @@ class AuthService:
         self.db.commit()
 
     def generate_user_recovery_codes(self, user_id: str) -> list[str]:
-        plain_codes = generate_recovery_codes(count=8)
+        plain_codes = generate_recovery_codes(count=1)
         hashed = [hash_secret_with_salt(code) for code in plain_codes]
         self.users.replace_recovery_codes(user_id, hashed)
         self.security_repo.add_security_event(
             user_id=user_id,
             device_id=None,
             event_type="RECOVERY_CODES_ROTATED",
-            severity="warning",
-            title="New recovery codes generated",
-            description="Previous unused backup recovery codes were invalidated.",
+            severity="info",
+            title="UMRN recovery code generated",
+            description="Your permanent letters-only UMRN recovery code was updated.",
         )
         self.security_repo.add_audit_log(
             actor_id=user_id,
@@ -293,10 +294,16 @@ class AuthService:
         if req.method == "recovery_code":
             if not req.recovery_code:
                 raise ValidationError("recovery_code is required.")
-            unused_codes = self.users.list_unused_recovery_codes(user.id)
+            normalized_code = req.recovery_code.strip().upper()
+            if not re.fullmatch(r"[A-Z-]+", normalized_code):
+                raise AuthenticationError(
+                    "Invalid UMRN recovery code. Only letters (A-Z) are allowed.",
+                    code="INVALID_RECOVERY_CODE",
+                )
+            active_codes = self.users.list_unused_recovery_codes(user.id)
             matched_row = None
-            for row in unused_codes:
-                if verify_salted_secret(req.recovery_code, row.code_hash, row.salt):
+            for row in active_codes:
+                if verify_salted_secret(normalized_code, row.code_hash, row.salt):
                     matched_row = row
                     break
             if matched_row is None:
@@ -306,7 +313,7 @@ class AuthService:
                     event_type="FAILED_AUTH",
                     severity="warning",
                     title="Failed account recovery attempt",
-                    description="Invalid or already-used recovery code presented.",
+                    description="Invalid UMRN recovery code presented.",
                 )
                 self.security_repo.add_audit_log(
                     actor_id=user.id,
@@ -316,10 +323,9 @@ class AuthService:
                     outcome="denied",
                 )
                 self.db.commit()
-                raise AuthenticationError("Invalid or already-used recovery code.", code="INVALID_RECOVERY_CODE")
+                raise AuthenticationError("Invalid UMRN recovery code. Please check your saved letters-only code.", code="INVALID_RECOVERY_CODE")
 
-            # Enforce single-use atomically
-            matched_row.used_at = utc_now()
+            # Keep UMRN recovery code active & reusable so lost-phone logins work anytime without needing the lost phone
             auth_method = "recovery_code"
 
         elif req.method == "passkey_assertion":

@@ -41,7 +41,7 @@ class AccountRecoveryRequest(BaseModel):
     webauthn_credential_id: Optional[str] = Field(default=None, max_length=255)
     webauthn_signature_b64: Optional[str] = Field(default=None, max_length=1024)
     webauthn_challenge: Optional[str] = Field(default=None, max_length=255)
-    revoke_existing_sessions: bool = True
+    revoke_existing_sessions: bool = False
 
 
 class UserSummary(BaseModel):
@@ -62,5 +62,5 @@ class TokenPairResponse(BaseModel):
 
 
 class RecoveryCodesIssuedResponse(BaseModel):
-    codes: list[str] = Field(..., description="Displayed once at generation time. Backend stores only salted hashes.")
-    warning: str = "Store these single-use recovery codes securely offline. They will not be shown again."
+    codes: list[str] = Field(..., description="Displayed at generation time. Backend stores only salted hashes.")
+    warning: str = "Save or remember this permanent letters-only UMRN recovery code to access your account if your phone is lost."

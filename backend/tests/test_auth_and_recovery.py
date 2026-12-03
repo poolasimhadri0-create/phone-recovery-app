@@ -5,6 +5,7 @@ from app.core.security import generate_recovery_codes, hash_secret_with_salt, ve
 def test_recovery_code_salted_hashing_and_single_verify():
     codes = generate_recovery_codes(4)
     assert len(codes) == 4
+    assert all(c.startswith("UMRN-") and c.replace("-", "").isalpha() for c in codes)
     code_hash, salt = hash_secret_with_salt(codes[0])
     assert codes[0] not in code_hash
     assert verify_salted_secret(codes[0], code_hash, salt) is True
@@ -47,15 +48,16 @@ def test_firebase_register_verify_refresh_logout_and_recovery_reuse_blocked(clie
     ref_replay = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_a})
     assert ref_replay.status_code == 401
 
-    # 3. Generate recovery codes (single-use)
+    # 3. Generate permanent letters-only UMRN recovery code
     codes_resp = client.post(
         "/api/v1/auth/recovery-codes",
         headers={"Authorization": f"Bearer {access_a2}"},
     )
     assert codes_resp.status_code == 200
     first_code = codes_resp.json()["codes"][0]
+    assert first_code.replace("-", "").isalpha()
 
-    # 4. Recover account using single-use recovery code (revokes existing sessions)
+    # 4. Recover account using UMRN code (with explicit revoke_existing_sessions=True check)
     rec = client.post(
         "/api/v1/auth/recovery",
         json={
@@ -68,11 +70,11 @@ def test_firebase_register_verify_refresh_logout_and_recovery_reuse_blocked(clie
     assert rec.status_code == 200
     recovered_access = rec.json()["access_token"]
 
-    # Old session token must now be revoked
+    # Old session token revoked only when revoke_existing_sessions=True
     old_check = client.get("/api/v1/devices", headers={"Authorization": f"Bearer {access_a2}"})
     assert old_check.status_code == 401
 
-    # Reusing the same recovery code must fail
+    # Reusing the same UMRN recovery code on another mobile must succeed (reusable!)
     reuse = client.post(
         "/api/v1/auth/recovery",
         json={
@@ -81,7 +83,18 @@ def test_firebase_register_verify_refresh_logout_and_recovery_reuse_blocked(clie
             "recovery_code": first_code,
         },
     )
-    assert reuse.status_code == 401
+    assert reuse.status_code == 200
+
+    # Recovery code with digits must be rejected
+    bad_digits = client.post(
+        "/api/v1/auth/recovery",
+        json={
+            "method": "recovery_code",
+            "phone_e164": "+919876543210",
+            "recovery_code": "UMRN-1234-5678",
+        },
+    )
+    assert bad_digits.status_code == 401
 
     # 5. Logout revokes active session
     out = client.post(

@@ -84,7 +84,7 @@ export function RecoveryCodeSetupScreen() {
           <div>
             <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800 }}>Save Your Recovery Code</h1>
             <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-              Remember or write down this ID to sign in if you lose your phone
+              Remember or write down this permanent letters-only UMRN code to sign in anytime if your phone is lost
             </p>
           </div>
         </div>
@@ -139,7 +139,7 @@ export function RecoveryCodeSetupScreen() {
         >
           <ShieldAlert size={18} style={{ color: 'var(--status-warning)', flexShrink: 0, marginTop: 2 }} aria-hidden="true" />
           <span>
-            Each code is single-use and shown only when generated. If you lose your phone and cannot receive WhatsApp OTP, use <strong>Lost Phone Recovery</strong> with your phone number and this code.
+            Your UMRN code uses <strong>only letters</strong> and stays reusable anytime you lose your phone—use <strong>Lost Phone Recovery</strong> on another mobile with your registered number and this code.
           </span>
         </div>
 

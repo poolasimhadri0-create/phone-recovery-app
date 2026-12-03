@@ -45,7 +45,7 @@ data class AccountRecoveryRequest(
     val method: String = "recovery_code",
     @SerializedName("phone_e164") val phoneE164: String,
     @SerializedName("recovery_code") val recoveryCode: String,
-    @SerializedName("revoke_existing_sessions") val revokeExistingSessions: Boolean = true
+    @SerializedName("revoke_existing_sessions") val revokeExistingSessions: Boolean = false
 )
 
 data class UserSummary(

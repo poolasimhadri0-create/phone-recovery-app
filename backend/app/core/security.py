@@ -33,10 +33,10 @@ def generate_device_public_id() -> str:
     return f"UMRN-DEV-{secrets.token_hex(4).upper()}"
 
 
-def generate_recovery_codes(count: int = 8) -> list[str]:
-    """Generate human-readable cryptographically random single-use recovery codes."""
+def generate_recovery_codes(count: int = 1) -> list[str]:
+    """Generate human-readable cryptographically random letters-only UMRN recovery codes."""
     codes = []
-    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     for _ in range(count):
         part1 = "".join(secrets.choice(alphabet) for _ in range(4))
         part2 = "".join(secrets.choice(alphabet) for _ in range(4))
