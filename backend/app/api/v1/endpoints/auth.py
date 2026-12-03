@@ -27,8 +27,22 @@ from app.services.auth_service import AuthService
 router = APIRouter(prefix="/auth", tags=["Authentication & Recovery"])
 
 
-def _client_key(request: Request, suffix: str) -> str:
-    ip = request.client.host if request.client else "unknown"
+def _client_ip(request: Request) -> str:
+    real_ip = (request.headers.get("x-real-ip") or "").strip()
+    if real_ip:
+        return real_ip
+    forwarded = (request.headers.get("x-forwarded-for") or "").strip()
+    if forwarded:
+        first = forwarded.split(",", 1)[0].strip()
+        if first:
+            return first
+    return request.client.host if request.client else "unknown"
+
+
+def _client_key(request: Request, suffix: str, subject: str = "") -> str:
+    ip = _client_ip(request)
+    if subject:
+        return f"auth:{suffix}:{ip}:{subject.strip().lower()}"
     return f"auth:{suffix}:{ip}"
 
 
@@ -49,7 +63,10 @@ def verify(req: FirebaseVerifyRequest, request: Request, db: Session = Depends(g
 @router.post("/refresh", response_model=TokenPairResponse)
 def refresh(req: RefreshTokenRequest, request: Request, db: Session = Depends(get_db)):
     settings = get_settings()
-    rate_limiter.check_rate_limit(_client_key(request, "refresh"), settings.rate_limit_auth_per_minute)
+    rate_limiter.check_rate_limit(
+        _client_key(request, "refresh", req.refresh_token[-12:]),
+        max(settings.rate_limit_auth_per_minute * 4, 60),
+    )
     return AuthService(db).refresh_session(req.refresh_token)
 
 
@@ -69,7 +86,14 @@ def logout(
 @router.post("/recovery", response_model=TokenPairResponse)
 def recover_account(req: AccountRecoveryRequest, request: Request, db: Session = Depends(get_db)):
     settings = get_settings()
-    rate_limiter.check_rate_limit(_client_key(request, "recovery"), settings.rate_limit_recovery_per_minute)
+    rate_limiter.check_rate_limit(
+        _client_key(request, "recovery", req.phone_e164 or ""),
+        settings.rate_limit_recovery_per_minute,
+    )
+    rate_limiter.check_rate_limit(
+        _client_key(request, "recovery_ip"),
+        max(settings.rate_limit_recovery_per_minute * 12, 60),
+    )
     return AuthService(db).recover_account(req)
 
 
@@ -118,18 +142,32 @@ class EmailOtpVerifyPayload(BaseModel):
 
 
 @router.post("/email-otp/request")
-def request_email_otp(req: EmailOtpRequestPayload, request: Request, db: Session = Depends(get_db)):
+async def request_email_otp(req: EmailOtpRequestPayload, request: Request):
     settings = get_settings()
-    rate_limiter.check_rate_limit(_client_key(request, "email_otp_req"), settings.rate_limit_auth_per_minute)
+    rate_limiter.check_rate_limit(
+        _client_key(request, "email_otp_req", req.phone_e164),
+        settings.rate_limit_auth_per_minute,
+    )
+    rate_limiter.check_rate_limit(
+        _client_key(request, "email_otp_req_ip"),
+        max(settings.rate_limit_auth_per_minute * 10, 120),
+    )
     if not _EMAIL_RE.match(req.email.strip()):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Enter a valid email address.")
-    return AuthService(db).request_email_otp(phone_e164=req.phone_e164, email=req.email)
+    return await AuthService(None).request_email_otp_async(phone_e164=req.phone_e164, email=req.email)
 
 
 @router.post("/email-otp/verify", response_model=TokenPairResponse)
 def verify_email_otp(req: EmailOtpVerifyPayload, request: Request, db: Session = Depends(get_db)):
     settings = get_settings()
-    rate_limiter.check_rate_limit(_client_key(request, "email_otp_ver"), settings.rate_limit_auth_per_minute)
+    rate_limiter.check_rate_limit(
+        _client_key(request, "email_otp_ver", req.phone_e164),
+        settings.rate_limit_auth_per_minute,
+    )
+    rate_limiter.check_rate_limit(
+        _client_key(request, "email_otp_ver_ip"),
+        max(settings.rate_limit_auth_per_minute * 10, 120),
+    )
     return AuthService(db).verify_email_otp(
         phone_e164=req.phone_e164,
         email=req.email,
@@ -140,16 +178,30 @@ def verify_email_otp(req: EmailOtpVerifyPayload, request: Request, db: Session =
 
 
 @router.post("/whatsapp-otp/request")
-def request_whatsapp_otp(req: DevOtpRequestPayload, request: Request, db: Session = Depends(get_db)):
+async def request_whatsapp_otp(req: DevOtpRequestPayload, request: Request):
     settings = get_settings()
-    rate_limiter.check_rate_limit(_client_key(request, "wa_otp_req"), settings.rate_limit_auth_per_minute)
-    return AuthService(db).request_whatsapp_otp(phone_e164=req.phone_e164)
+    rate_limiter.check_rate_limit(
+        _client_key(request, "wa_otp_req", req.phone_e164),
+        settings.rate_limit_auth_per_minute,
+    )
+    rate_limiter.check_rate_limit(
+        _client_key(request, "wa_otp_req_ip"),
+        max(settings.rate_limit_auth_per_minute * 10, 120),
+    )
+    return await asyncio.to_thread(AuthService(None).request_whatsapp_otp, phone_e164=req.phone_e164)
 
 
 @router.post("/whatsapp-otp/verify", response_model=TokenPairResponse)
 def verify_whatsapp_otp(req: DevOtpVerifyPayload, request: Request, db: Session = Depends(get_db)):
     settings = get_settings()
-    rate_limiter.check_rate_limit(_client_key(request, "wa_otp_ver"), settings.rate_limit_auth_per_minute)
+    rate_limiter.check_rate_limit(
+        _client_key(request, "wa_otp_ver", req.phone_e164),
+        settings.rate_limit_auth_per_minute,
+    )
+    rate_limiter.check_rate_limit(
+        _client_key(request, "wa_otp_ver_ip"),
+        max(settings.rate_limit_auth_per_minute * 10, 120),
+    )
     return AuthService(db).verify_whatsapp_otp(
         phone_e164=req.phone_e164,
         otp=req.otp,

@@ -64,8 +64,14 @@ class RateLimiter:
 
         with self._lock:
             now = time.time()
-            bucket = self._memory_buckets[key]
             cutoff = now - window_seconds
+            if len(self._memory_buckets) > 1000:
+                stale_keys = [
+                    k for k, dq in self._memory_buckets.items() if not dq or dq[-1] < cutoff
+                ]
+                for stale_key in stale_keys:
+                    del self._memory_buckets[stale_key]
+            bucket = self._memory_buckets[key]
             while bucket and bucket[0] < cutoff:
                 bucket.popleft()
             if len(bucket) >= max_requests:

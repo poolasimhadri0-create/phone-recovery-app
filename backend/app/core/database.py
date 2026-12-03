@@ -21,6 +21,7 @@ def _build_engine():
     if url.startswith("mysql"):
         kwargs["pool_size"] = settings.db_pool_size
         kwargs["max_overflow"] = settings.db_max_overflow
+        kwargs["pool_timeout"] = 15
         kwargs["pool_recycle"] = 1800
     elif url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}

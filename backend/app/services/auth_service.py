@@ -6,6 +6,7 @@ import time
 from datetime import timedelta
 from typing import Optional
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -179,11 +180,17 @@ class AuthService:
 
         user = self.users.get_by_firebase_uid(firebase_uid) or self.users.get_by_phone(phone_e164)
         if user is None:
-            user = self.users.create_user(
-                phone_e164=phone_e164,
-                firebase_uid=firebase_uid,
-                accepted_terms=True,
-            )
+            try:
+                user = self.users.create_user(
+                    phone_e164=phone_e164,
+                    firebase_uid=firebase_uid,
+                    accepted_terms=True,
+                )
+            except IntegrityError:
+                self.db.rollback()
+                user = self.users.get_by_firebase_uid(firebase_uid) or self.users.get_by_phone(phone_e164)
+                if user is None:
+                    raise
         elif user.status != "active":
             raise AuthenticationError("Account is disabled or deleted.", code="ACCOUNT_INACTIVE")
 
@@ -444,11 +451,17 @@ class AuthService:
 
         user = self.users.get_by_phone(phone_e164)
         if user is None:
-            user = self.users.create_user(
-                phone_e164=phone_e164,
-                firebase_uid=None,
-                accepted_terms=accepted_terms,
-            )
+            try:
+                user = self.users.create_user(
+                    phone_e164=phone_e164,
+                    firebase_uid=None,
+                    accepted_terms=accepted_terms,
+                )
+            except IntegrityError:
+                self.db.rollback()
+                user = self.users.get_by_phone(phone_e164)
+                if user is None:
+                    raise
         elif user.status != "active":
             raise AuthenticationError("Account is disabled or deleted.", code="ACCOUNT_INACTIVE")
 

@@ -1,4 +1,4 @@
-import { envConfig } from '../config/env';
+import { API_ENDPOINTS, envConfig } from '../config/env';
 import { tokenManager } from './tokenManager';
 
 export class ApiError extends Error {
@@ -14,17 +14,86 @@ export class ApiError extends Error {
 
 const DEFAULT_TIMEOUT_MS = 12000;
 const RETRYABLE_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+let activeRefreshPromise = null;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+async function refreshSessionSingleFlight() {
+  if (activeRefreshPromise) {
+    return activeRefreshPromise;
+  }
+
+  const refreshToken = tokenManager.getRefreshToken?.();
+  if (!refreshToken) {
+    return null;
+  }
+
+  activeRefreshPromise = (async () => {
+    const controller = new AbortController();
+    const timerId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+    try {
+      const resp = await fetch(`${envConfig.apiBaseUrl}${API_ENDPOINTS.AUTH_REFRESH}`, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        if (resp.status === 401) {
+          tokenManager.clearSession();
+        }
+        return null;
+      }
+      const data = await resp.json().catch(() => null);
+      if (!data?.access_token) {
+        return null;
+      }
+      const existingUser = tokenManager.getUserSession();
+      const nextUser = data.user
+        ? {
+            ...(existingUser || {}),
+            id: data.user.id || existingUser?.id,
+            phone: data.user.phone_e164 || existingUser?.phone,
+            status: data.user.status || existingUser?.status,
+          }
+        : existingUser;
+      tokenManager.setSession({
+        accessToken: data.access_token,
+        refreshToken: data.refresh_token || refreshToken,
+        user: nextUser,
+      });
+      return data.access_token;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timerId);
+      activeRefreshPromise = null;
+    }
+  })();
+
+  return activeRefreshPromise;
+}
+
 /**
- * Dedicated HTTP client with auth interceptor, timeout, retry handling, and normalized errors.
+ * Dedicated HTTP client with auth interceptor, automatic single-flight refresh on 401,
+ * timeout, retry handling, and normalized errors.
  */
 export async function apiRequest(
   path,
-  { method = 'GET', body, headers = {}, retries = 1, timeoutMs = DEFAULT_TIMEOUT_MS, skipAuth = false } = {}
+  {
+    method = 'GET',
+    body,
+    headers = {},
+    retries = 1,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    skipAuth = false,
+    _retriedAfterRefresh = false,
+  } = {}
 ) {
   const url = path.startsWith('http') ? path : `${envConfig.apiBaseUrl}${path}`;
 
@@ -68,6 +137,20 @@ export async function apiRequest(
 
       if (!response.ok) {
         if (response.status === 401 && !skipAuth) {
+          if (!_retriedAfterRefresh) {
+            const refreshed = await refreshSessionSingleFlight();
+            if (refreshed) {
+              return apiRequest(path, {
+                method,
+                body,
+                headers,
+                retries,
+                timeoutMs,
+                skipAuth,
+                _retriedAfterRefresh: true,
+              });
+            }
+          }
           tokenManager.clearSession();
         }
 

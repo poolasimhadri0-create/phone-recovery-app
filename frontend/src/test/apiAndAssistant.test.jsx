@@ -161,5 +161,60 @@ describe('API Integration, Permissions & AI Assistant Chat', () => {
       expect.stringContaining('/api/v1/assistant/chat'),
       expect.objectContaining({ method: 'POST' })
     );
+    fetchMock.mockRestore();
+  });
+
+  it('refreshes expired JWT via single-flight /auth/refresh and retries concurrent 401 requests', async () => {
+    tokenManager.setSession({
+      accessToken: 'expired-access-token',
+      refreshToken: 'valid-refresh-token',
+      user: { id: 'u1', phone: '+919876543210' },
+    });
+
+    let refreshCount = 0;
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).includes('/api/v1/auth/refresh')) {
+        refreshCount += 1;
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({
+            access_token: 'fresh-access-token',
+            refresh_token: 'rotated-refresh-token',
+            user: { id: 'u1', phone_e164: '+919876543210', status: 'active' },
+          }),
+        };
+      }
+      const authHeader = init?.headers?.Authorization || '';
+      if (authHeader === 'Bearer expired-access-token') {
+        return {
+          ok: false,
+          status: 401,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          json: async () => ({ code: 'TOKEN_EXPIRED', message: 'Expired' }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ devices: [{ device_id: 'UMRN-DEV-1' }] }),
+      };
+    });
+
+    try {
+      const [res1, res2] = await Promise.all([
+        apiClient.get('/api/v1/devices'),
+        apiClient.get('/api/v1/devices'),
+      ]);
+      expect(refreshCount).toBe(1);
+      expect(res1).toEqual({ devices: [{ device_id: 'UMRN-DEV-1' }] });
+      expect(res2).toEqual({ devices: [{ device_id: 'UMRN-DEV-1' }] });
+      expect(tokenManager.getAccessToken()).toBe('fresh-access-token');
+      expect(tokenManager.getRefreshToken()).toBe('rotated-refresh-token');
+    } finally {
+      fetchMock.mockRestore();
+    }
   });
 });

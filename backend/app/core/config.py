@@ -22,8 +22,8 @@ class Settings(BaseSettings):
     database_url: str = (
         "mysql+pymysql://umrn_user:umrn_dev_password@localhost:3306/umrn_db?charset=utf8mb4"
     )
-    db_pool_size: int = 10
-    db_max_overflow: int = 20
+    db_pool_size: int = 25
+    db_max_overflow: int = 50
     db_echo: bool = False
 
     # Redis
@@ -87,10 +87,10 @@ class Settings(BaseSettings):
     recovery_session_ttl_minutes: int = 60
 
     # Rate Limiting
-    rate_limit_auth_per_minute: int = 10
+    rate_limit_auth_per_minute: int = 20
     rate_limit_recovery_per_minute: int = 5
-    rate_limit_location_per_minute: int = 60
-    rate_limit_ai_per_minute: int = 15
+    rate_limit_location_per_minute: int = 120
+    rate_limit_ai_per_minute: int = 25
     rate_limit_discovery_per_minute: int = 30
 
     # AWS

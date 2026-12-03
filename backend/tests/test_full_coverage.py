@@ -204,3 +204,14 @@ def test_location_payload_limit_and_rate_limiting(client):
         },
     )
     assert blocked.status_code == 429
+
+    # Different phone on the same shared IP/CG-NAT must NOT be blocked by User A's attempts
+    other_user = client.post(
+        "/api/v1/auth/recovery",
+        json={
+            "method": "recovery_code",
+            "phone_e164": "+919111222333",
+            "recovery_code": "UMRN-FAKE-0000",
+        },
+    )
+    assert other_user.status_code == 401
