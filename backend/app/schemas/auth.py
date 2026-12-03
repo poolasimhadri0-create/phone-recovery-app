@@ -33,7 +33,7 @@ class LogoutRequest(BaseModel):
 class AccountRecoveryRequest(BaseModel):
     method: Literal["recovery_code", "passkey_assertion"] = "recovery_code"
     phone_e164: Optional[str] = Field(default=None, pattern=r"^\+[1-9]\d{6,14}$")
-    recovery_code: Optional[str] = Field(default=None, min_length=6, max_length=32)
+    recovery_code: Optional[str] = Field(default=None, min_length=4, max_length=32)
     firebase_token: Optional[str] = Field(
         default=None,
         description="Optional secondary Firebase verification token from a trusted email/provider.",

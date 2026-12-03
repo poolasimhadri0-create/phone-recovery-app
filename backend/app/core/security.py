@@ -34,13 +34,12 @@ def generate_device_public_id() -> str:
 
 
 def generate_recovery_codes(count: int = 1) -> list[str]:
-    """Generate human-readable cryptographically random letters-only UMRN recovery codes."""
+    """Generate human-readable cryptographically random 4-letter UMRN recovery codes."""
     codes = []
     alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
     for _ in range(count):
-        part1 = "".join(secrets.choice(alphabet) for _ in range(4))
-        part2 = "".join(secrets.choice(alphabet) for _ in range(4))
-        codes.append(f"UMRN-{part1}-{part2}")
+        part = "".join(secrets.choice(alphabet) for _ in range(4))
+        codes.append(f"UMRN-{part}")
     return codes
 
 

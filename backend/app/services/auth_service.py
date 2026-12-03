@@ -300,10 +300,13 @@ class AuthService:
                     "Invalid UMRN recovery code. Only letters (A-Z) are allowed.",
                     code="INVALID_RECOVERY_CODE",
                 )
+            candidates = [normalized_code]
+            if "-" not in normalized_code and len(normalized_code) == 4:
+                candidates.append(f"UMRN-{normalized_code}")
             active_codes = self.users.list_unused_recovery_codes(user.id)
             matched_row = None
             for row in active_codes:
-                if verify_salted_secret(normalized_code, row.code_hash, row.salt):
+                if any(verify_salted_secret(cand, row.code_hash, row.salt) for cand in candidates):
                     matched_row = row
                     break
             if matched_row is None:

@@ -79,7 +79,7 @@ export function LoginScreen() {
     }
     const cleanCode = recoveryCode.trim().toUpperCase();
     if (!/^[A-Z-]+$/.test(cleanCode)) {
-      setError('UMRN recovery code must contain only letters (e.g., UMRN-ABCD-EFGH).');
+      setError('UMRN recovery code must contain only letters (e.g., UMRN-ABCD or ABCD).');
       return;
     }
 
@@ -253,14 +253,14 @@ export function LoginScreen() {
 
           {mode === 'recovery' && (
             <TextInput
-              label="UMRN Recovery Code (Letters Only)"
+              label="4-Letter UMRN Recovery Code"
               name="recoveryCode"
               required
-              placeholder="UMRN-ABCD-EFGH"
+              placeholder="UMRN-ABCD or ABCD"
               value={recoveryCode}
               onChange={(e) => setRecoveryCode(e.target.value.toUpperCase().replace(/[^A-Z-]/g, ''))}
               prefix={<KeyRound size={16} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />}
-              hint="Use your saved letters-only UMRN code to log in from any phone when your mobile is lost."
+              hint="Enter your 4-letter UMRN code (e.g., UMRN-ABCD or ABCD) to sign in when your phone is lost."
             />
           )}
 

@@ -5,7 +5,7 @@ from app.core.security import generate_recovery_codes, hash_secret_with_salt, ve
 def test_recovery_code_salted_hashing_and_single_verify():
     codes = generate_recovery_codes(4)
     assert len(codes) == 4
-    assert all(c.startswith("UMRN-") and c.replace("-", "").isalpha() for c in codes)
+    assert all(c.startswith("UMRN-") and len(c) == 9 and c[5:].isalpha() for c in codes)
     code_hash, salt = hash_secret_with_salt(codes[0])
     assert codes[0] not in code_hash
     assert verify_salted_secret(codes[0], code_hash, salt) is True
@@ -74,13 +74,13 @@ def test_firebase_register_verify_refresh_logout_and_recovery_reuse_blocked(clie
     old_check = client.get("/api/v1/devices", headers={"Authorization": f"Bearer {access_a2}"})
     assert old_check.status_code == 401
 
-    # Reusing the same UMRN recovery code on another mobile must succeed (reusable!)
+    # Reusing the same UMRN recovery code (even just 4 letters without UMRN- prefix) must succeed!
     reuse = client.post(
         "/api/v1/auth/recovery",
         json={
             "method": "recovery_code",
             "phone_e164": "+919876543210",
-            "recovery_code": first_code,
+            "recovery_code": first_code.removeprefix("UMRN-"),
         },
     )
     assert reuse.status_code == 200
