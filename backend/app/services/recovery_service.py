@@ -75,6 +75,8 @@ class RecoveryService:
             details_safe=f"session={session.id};online={online}",
         )
         self.db.commit()
+        from app.services.locate_hub import locate_hub
+        locate_hub.queue_and_push_locate(device.device_id, action="LOST_MODE_ENABLED")
         return LostModeResponse(
             device=serialize_device(device).model_dump(mode="json"),
             recovery_session_id=session.id,

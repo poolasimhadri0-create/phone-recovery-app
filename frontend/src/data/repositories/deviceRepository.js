@@ -4,6 +4,7 @@ import {
   bindEnrolledDevicePrivateKey,
   detectCurrentDeviceProfile,
   generateDeviceEnrollmentKeypair,
+  removeLocalDevicePrivateKey,
   signLocationPayload,
 } from '../../core/crypto/deviceCrypto';
 import { normalizeDevice, normalizeLocation } from '../models/umrnModels';
@@ -58,7 +59,16 @@ export const prodDeviceRepository = {
   },
 
   async removeDevice(deviceId) {
-    return apiClient.delete(API_ENDPOINTS.DEVICE_DELETE(deviceId));
+    const res = await apiClient.delete(API_ENDPOINTS.DEVICE_DELETE(deviceId));
+    removeLocalDevicePrivateKey(deviceId);
+    try {
+      if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.clearEnrolledDevice) {
+        window.UmrnAndroidBridge.clearEnrolledDevice(deviceId);
+      }
+    } catch {
+      // Ignore bridge error outside Android WebView
+    }
+    return res;
   },
 
   async updatePermissions(deviceId, { locationGranted, notificationsGranted = false, batteryPermitted = false }) {

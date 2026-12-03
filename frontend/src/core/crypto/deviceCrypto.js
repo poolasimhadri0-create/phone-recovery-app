@@ -108,6 +108,15 @@ export function hasLocalDevicePrivateKey(deviceId) {
   }
 }
 
+export function removeLocalDevicePrivateKey(deviceId) {
+  if (!deviceId) return;
+  try {
+    localStorage.removeItem(`${PRIVATE_JWK_PREFIX}${deviceId}`);
+  } catch {
+    // Ignore storage removal errors
+  }
+}
+
 export function getLocallyEnrolledDeviceIds() {
   const ids = [];
   try {

@@ -105,7 +105,7 @@ export function LoginScreen() {
       setError('Passkeys are not supported on this browser/device.');
       return;
     }
-    const phoneErr = validatePhoneNumber(mobileNumber);
+    const phoneErr = validatePhoneNumber(mobileNumber, countryCode);
     if (phoneErr) {
       setError('Enter your registered mobile number first to match your trusted passkey.');
       return;

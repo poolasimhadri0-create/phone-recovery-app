@@ -144,11 +144,20 @@ class UmrnLiveMonitorService : Service() {
             }
 
             // Heartbeat HTTP fallback in case WebSocket temporarily dropped while locate is pending
-            runCatching {
+            val staleOrForbidden = runCatching {
                 val hb = app.apiService.sendHeartbeat(deviceId)
                 if (hb.locatePending) {
                     triggerImmediateGpsUpload(app, hb.pendingCommand ?: "LOCATE_NOW")
                 }
+                false
+            }.getOrElse { err ->
+                err is retrofit2.HttpException && (err.code() == 403 || err.code() == 404)
+            }
+
+            if (staleOrForbidden) {
+                app.sessionStore.clearEnrolledDeviceId()
+                stopSelf()
+                return
             }
 
             delay(backoffMs)

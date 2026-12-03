@@ -243,11 +243,23 @@ def _is_qr_authorized(client_host: str | None, token: str | None) -> bool:
     return (client_host or "") in ("127.0.0.1", "::1", "localhost")
 
 
+def _ws_client_ip(websocket: WebSocket) -> str:
+    real_ip = (websocket.headers.get("x-real-ip") or "").strip()
+    if real_ip:
+        return real_ip
+    forwarded = (websocket.headers.get("x-forwarded-for") or "").strip()
+    if forwarded:
+        first = forwarded.split(",", 1)[0].strip()
+        if first:
+            return first
+    return websocket.client.host if websocket.client else "unknown"
+
+
 @router.websocket("/whatsapp-otp/ws")
-async def whatsapp_otp_websocket(websocket: WebSocket, db: Session = Depends(get_db)):
+async def whatsapp_otp_websocket(websocket: WebSocket):
     await websocket.accept()
     settings = get_settings()
-    client_host = websocket.client.host if websocket.client else "unknown"
+    client_ip = _ws_client_ip(websocket)
     try:
         while True:
             payload = await websocket.receive_json()
@@ -264,12 +276,17 @@ async def whatsapp_otp_websocket(websocket: WebSocket, db: Session = Depends(get
 
             try:
                 rate_limiter.check_rate_limit(
-                    f"auth:wa_otp_ws:{client_host}", settings.rate_limit_auth_per_minute
+                    f"auth:wa_otp_ws:{client_ip}:{phone_e164}",
+                    settings.rate_limit_auth_per_minute,
+                )
+                rate_limiter.check_rate_limit(
+                    f"auth:wa_otp_ws_ip:{client_ip}",
+                    max(settings.rate_limit_auth_per_minute * 10, 120),
                 )
                 await websocket.send_json(
                     {"status": "sending", "message": f"Sending OTP to {phone_e164} via WhatsApp..."}
                 )
-                result = await AuthService(db).request_whatsapp_otp_async(phone_e164=phone_e164)
+                result = await AuthService(None).request_whatsapp_otp_async(phone_e164=phone_e164)
                 await websocket.send_json({"status": "sent", **result})
             except UMRNException as exc:
                 await websocket.send_json(
@@ -288,10 +305,10 @@ async def whatsapp_otp_websocket(websocket: WebSocket, db: Session = Depends(get
 
 
 @router.websocket("/email-otp/ws")
-async def email_otp_websocket(websocket: WebSocket, db: Session = Depends(get_db)):
+async def email_otp_websocket(websocket: WebSocket):
     await websocket.accept()
     settings = get_settings()
-    client_host = websocket.client.host if websocket.client else "unknown"
+    client_ip = _ws_client_ip(websocket)
     try:
         while True:
             payload = await websocket.receive_json()
@@ -318,12 +335,17 @@ async def email_otp_websocket(websocket: WebSocket, db: Session = Depends(get_db
 
             try:
                 rate_limiter.check_rate_limit(
-                    f"auth:email_otp_ws:{client_host}", settings.rate_limit_auth_per_minute
+                    f"auth:email_otp_ws:{client_ip}:{phone_e164}",
+                    settings.rate_limit_auth_per_minute,
+                )
+                rate_limiter.check_rate_limit(
+                    f"auth:email_otp_ws_ip:{client_ip}",
+                    max(settings.rate_limit_auth_per_minute * 10, 120),
                 )
                 await websocket.send_json(
                     {"status": "sending", "message": f"Sending OTP to {email}..."}
                 )
-                result = await AuthService(db).request_email_otp_async(phone_e164=phone_e164, email=email)
+                result = await AuthService(None).request_email_otp_async(phone_e164=phone_e164, email=email)
                 await websocket.send_json({"status": "sent", **result})
             except UMRNException as exc:
                 await websocket.send_json(

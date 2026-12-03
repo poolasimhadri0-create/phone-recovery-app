@@ -6,15 +6,16 @@ import {
   sendFirebasePhoneOtp,
 } from '../../core/firebase/firebaseAuth';
 
-function requestOtpViaWebSocket(wsPath, payload, timeoutMs = 12000) {
+function requestOtpViaWebSocket(wsPath, payload, timeoutMs = 15000) {
   if (typeof WebSocket === 'undefined') {
     return Promise.reject(new Error('WS_UNSUPPORTED'));
   }
   const wsUrl = `${envConfig.wsBaseUrl}${wsPath}`;
   return new Promise((resolve, reject) => {
     let settled = false;
+    let acceptedByServer = false;
     let ws;
-    const timer = setTimeout(() => {
+    let timer = setTimeout(() => {
       if (settled) return;
       settled = true;
       try {
@@ -22,7 +23,13 @@ function requestOtpViaWebSocket(wsPath, payload, timeoutMs = 12000) {
       } catch {
         // ignore
       }
-      reject(new Error('WS_TIMEOUT'));
+      const err = new Error(
+        acceptedByServer
+          ? 'OTP delivery timed out. Please check your inbox/messages or retry.'
+          : 'WS_TIMEOUT'
+      );
+      err.acceptedByServer = acceptedByServer;
+      reject(err);
     }, timeoutMs);
 
     const finish = (fn, arg) => {
@@ -51,7 +58,23 @@ function requestOtpViaWebSocket(wsPath, payload, timeoutMs = 12000) {
     ws.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        if (data.status === 'sending') return;
+        if (data.status === 'sending') {
+          acceptedByServer = true;
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            try {
+              ws?.close();
+            } catch {
+              // ignore
+            }
+            const err = new Error('OTP delivery took longer than expected. Please check your inbox or retry.');
+            err.acceptedByServer = true;
+            reject(err);
+          }, 25000);
+          return;
+        }
         if (data.status === 'sent') {
           finish(resolve, data);
           return;
@@ -68,12 +91,16 @@ function requestOtpViaWebSocket(wsPath, payload, timeoutMs = 12000) {
     };
 
     ws.onerror = () => {
-      finish(reject, new Error('WS_CONNECTION_ERROR'));
+      const err = new Error('WS_CONNECTION_ERROR');
+      err.acceptedByServer = acceptedByServer;
+      finish(reject, err);
     };
 
     ws.onclose = () => {
       if (!settled) {
-        finish(reject, new Error('WS_CLOSED_EARLY'));
+        const err = new Error('WS_CLOSED_EARLY');
+        err.acceptedByServer = acceptedByServer;
+        finish(reject, err);
       }
     };
   });
@@ -115,7 +142,7 @@ export const prodAuthRepository = {
           email: cleanEmail,
         });
       } catch (err) {
-        if (err?.isServerRejection) {
+        if (err?.isServerRejection || err?.acceptedByServer) {
           throw err;
         }
         return apiClient.post(
@@ -132,7 +159,7 @@ export const prodAuthRepository = {
           phone_e164: phoneE164,
         });
       } catch (err) {
-        if (err?.isServerRejection) {
+        if (err?.isServerRejection || err?.acceptedByServer) {
           throw err;
         }
         return apiClient.post(

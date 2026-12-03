@@ -42,6 +42,7 @@ export function ProfileSettingsScreen() {
   const { theme, setTheme } = useTheme();
 
   const [deviceCount, setDeviceCount] = useState(0);
+  const [ownedDeviceIds, setOwnedDeviceIds] = useState([]);
   const [locPerm, setLocPerm] = useState(PERMISSION_STATE.NOT_REQUESTED);
   const [notifPerm, setNotifPerm] = useState(PERMISSION_STATE.NOT_REQUESTED);
   const [locPermLoading, setLocPermLoading] = useState(false);
@@ -59,7 +60,10 @@ export function ProfileSettingsScreen() {
   useEffect(() => {
     getDeviceRepository()
       .listDevices()
-      .then((list) => setDeviceCount(list.length))
+      .then((list) => {
+        setDeviceCount(list.length);
+        setOwnedDeviceIds(list.map((d) => d.deviceId));
+      })
       .catch(() => {});
     const syncPerms = () => {
       queryLocationPermissionState().then(setLocPerm);
@@ -262,7 +266,8 @@ export function ProfileSettingsScreen() {
                   );
                   if (res.state === PERMISSION_STATE.GRANTED) {
                     const repo = getDeviceRepository();
-                    const localIds = getLocallyEnrolledDeviceIds();
+                    const ownedSet = new Set(ownedDeviceIds);
+                    const localIds = getLocallyEnrolledDeviceIds().filter((id) => ownedSet.has(id));
                     if (localIds.length === 0) {
                       const { device } = await repo
                         .autoMonitorCurrentDevice({
@@ -272,6 +277,9 @@ export function ProfileSettingsScreen() {
                         .catch(() => ({ device: null }));
                       if (device) {
                         setDeviceCount((c) => Math.max(c, 1));
+                        setOwnedDeviceIds((prev) =>
+                          prev.includes(device.deviceId) ? prev : [...prev, device.deviceId]
+                        );
                         setPermFeedback(`Monitoring started for ${device.deviceName}.`);
                       }
                     } else {
@@ -324,7 +332,8 @@ export function ProfileSettingsScreen() {
                   setNotifPerm(res);
                   if (res === PERMISSION_STATE.GRANTED) {
                     setPermFeedback('Notification alerts enabled.');
-                    const localIds = getLocallyEnrolledDeviceIds();
+                    const ownedSet = new Set(ownedDeviceIds);
+                    const localIds = getLocallyEnrolledDeviceIds().filter((id) => ownedSet.has(id));
                     await Promise.all(
                       localIds.map((id) =>
                         getDeviceRepository()

@@ -1,12 +1,14 @@
-import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from '../core/theme/ThemeContext';
 import { AuthProvider } from '../features/auth/AuthContext';
+import { AppShell } from '../core/navigation/AppShell';
 import { RecoveryCodeSetupScreen } from '../features/auth/RecoveryCodeSetupScreen';
 import { RegisterScreen } from '../features/auth/RegisterScreen';
 import { EnrollDeviceScreen } from '../features/enrollment/EnrollDeviceScreen';
 import { tokenManager } from '../core/api/tokenManager';
+import * as repositories from '../data/repositories';
 
 describe('Auth Registration & Zero-IMEI Enrollment', () => {
   it('validates mobile number on RegisterScreen', () => {
@@ -24,7 +26,7 @@ describe('Auth Registration & Zero-IMEI Enrollment', () => {
     expect(screen.getByText(/Mobile number is required/i)).toBeInTheDocument();
   });
 
-  it('renders EnrollDeviceScreen without requesting IMEI', () => {
+  it('renders EnrollDeviceScreen without requesting IMEI', async () => {
     tokenManager.setSession({ accessToken: 'test-token', user: { name: 'User', phone: '+919876543210' } });
     render(
       <ThemeProvider>
@@ -36,10 +38,11 @@ describe('Auth Registration & Zero-IMEI Enrollment', () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByRole('heading', { name: /Device Information/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /Device Information/i })).toBeInTheDocument();
     expect(screen.queryByLabelText(/IMEI/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Transparent Permission Setup/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Device Name/i).value.length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByText(/Not Asked|Not Supported|Denied|Allowed/i).length).toBeGreaterThan(0));
   });
 
   it('displays issued emergency recovery code on RecoveryCodeSetupScreen', () => {
@@ -58,5 +61,38 @@ describe('Auth Registration & Zero-IMEI Enrollment', () => {
     expect(screen.getByRole('heading', { name: /Save Your Recovery Code/i })).toBeInTheDocument();
     expect(screen.getByText('UMRN-AB12-CD34')).toBeInTheDocument();
     sessionStorage.removeItem('umrn_session_recovery_codes');
+  });
+
+  it('skips heartbeats for foreign-account device keys stored in localStorage', async () => {
+    localStorage.setItem('umrn_dev_priv_jwk_UMRN-DEV-FOREIGN1', JSON.stringify({ kty: 'EC' }));
+    localStorage.setItem('umrn_dev_priv_jwk_UMRN-DEV-OWNED1', JSON.stringify({ kty: 'EC' }));
+    tokenManager.setSession({ accessToken: 'test-token', user: { name: 'User', phone: '+919876543210' } });
+
+    const sendHeartbeat = vi.fn().mockResolvedValue({ deviceId: 'UMRN-DEV-OWNED1', online: true });
+    const spy = vi.spyOn(repositories, 'getDeviceRepository').mockReturnValue({
+      listDevices: vi.fn().mockResolvedValue([{ deviceId: 'UMRN-DEV-OWNED1' }]),
+      sendHeartbeat,
+    });
+
+    try {
+      render(
+        <ThemeProvider>
+          <AuthProvider>
+            <MemoryRouter>
+              <AppShell title="Test">Content</AppShell>
+            </MemoryRouter>
+          </AuthProvider>
+        </ThemeProvider>
+      );
+
+      await waitFor(() => {
+        expect(sendHeartbeat).toHaveBeenCalledWith('UMRN-DEV-OWNED1');
+      });
+      expect(sendHeartbeat).not.toHaveBeenCalledWith('UMRN-DEV-FOREIGN1');
+    } finally {
+      spy.mockRestore();
+      localStorage.removeItem('umrn_dev_priv_jwk_UMRN-DEV-FOREIGN1');
+      localStorage.removeItem('umrn_dev_priv_jwk_UMRN-DEV-OWNED1');
+    }
   });
 });

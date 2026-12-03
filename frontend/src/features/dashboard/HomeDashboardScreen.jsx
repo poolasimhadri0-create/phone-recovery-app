@@ -312,7 +312,7 @@ export function HomeDashboardScreen() {
             >
               Locate My Phone
             </PrimaryButton>
-            {getLocallyEnrolledDeviceIds().length === 0 && (
+            {!devices.some((d) => getLocallyEnrolledDeviceIds().includes(d.deviceId)) && (
               <SecondaryButton
                 icon={Smartphone}
                 loading={monitorBusy}

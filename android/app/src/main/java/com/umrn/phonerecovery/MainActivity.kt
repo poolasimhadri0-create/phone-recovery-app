@@ -121,6 +121,16 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun clearEnrolledDevice(deviceId: String?) {
+            val app = application as UmrnApplication
+            val current = app.sessionStore.getEnrolledDeviceId()
+            if (deviceId.isNullOrBlank() || deviceId == current) {
+                app.sessionStore.clearEnrolledDeviceId()
+                UmrnLiveMonitorService.stop(applicationContext)
+            }
+        }
+
+        @JavascriptInterface
         fun getPublicKeyPem(): String {
             return DeviceKeyManager.ensureKeyPairAndGetPublicPem()
         }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CheckCircle2, Clock, RefreshCw, ShieldCheck } from 'lucide-react';
 import { OTPInput, PrimaryButton, SecondaryButton } from '../../core/components';
@@ -16,6 +16,15 @@ export function OtpVerifyScreen() {
   const [resending, setResending] = useState(false);
   const [error, setError] = useState('');
   const [verifiedSuccess, setVerifiedSuccess] = useState(false);
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   const isExpired = secondsLeft <= 0;
 
@@ -84,7 +93,7 @@ export function OtpVerifyScreen() {
       }
 
       setVerifiedSuccess(true);
-      setTimeout(() => {
+      redirectTimerRef.current = setTimeout(() => {
         navigate(targetAfterVerify, { replace: true });
       }, 650);
     } catch (err) {
