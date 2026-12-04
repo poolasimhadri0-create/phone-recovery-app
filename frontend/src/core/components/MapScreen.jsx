@@ -164,9 +164,9 @@ function SatelliteStreetLeafletView({ mapTilerApiKey, location, deviceName }) {
     }
   }, [layerMode, location.latitude, location.longitude, location.timestamp, location.accuracyMeters, deviceName, isLive]);
 
-  const googleEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(
-    `${location.latitude},${location.longitude}`
-  )}&z=19&output=embed`;
+  const googleEmbedUrl = `https://www.google.com/maps/embed?origin=mfe&pb=!1m3!2m1!1s${Number(
+    location.latitude
+  )},${Number(location.longitude)}!6i19`;
 
   return (
     <>

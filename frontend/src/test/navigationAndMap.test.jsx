@@ -365,7 +365,7 @@ describe('Navigation & Map States', () => {
     const iframe = screen.getByTitle(/Google Maps live view for OPPO CPH2705/i);
     expect(iframe).toHaveAttribute(
       'src',
-      expect.stringContaining('12.9162332%2C77.6076577')
+      expect.stringContaining('12.9162332,77.6076577')
     );
     expect(screen.getByRole('button', { name: 'Google Map' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Satellite' })).toBeInTheDocument();
