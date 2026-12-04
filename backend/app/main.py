@@ -13,6 +13,7 @@ from app.core.logging import configure_logging
 from app.integrations.aws.secrets import load_aws_secrets_into_env
 from app.integrations.whatsapp.ws_gateway import whatsapp_ws_gateway
 from app.middleware.correlation import CorrelationIdMiddleware
+import app.models  # noqa: F401
 from app.models.location import SavedPlace
 
 
@@ -21,7 +22,7 @@ def ensure_runtime_columns() -> None:
     try:
         inspector = inspect(engine)
         if not inspector.has_table("saved_places"):
-            Base.metadata.create_all(bind=engine, tables=[SavedPlace.__table__])
+            Base.metadata.create_all(bind=engine, tables=[SavedPlace.__table__], checkfirst=True)
         with engine.begin() as conn:
             if inspector.has_table("devices"):
                 cols = {c["name"] for c in inspector.get_columns("devices")}
