@@ -207,7 +207,7 @@ class UmrnBleMeshManager(private val context: Context) {
         }
 
         val filter = ScanFilter.Builder()
-            .setServiceData(serviceUuid, ByteArray(0))
+            .setServiceData(serviceUuid, ByteArray(12), ByteArray(12))
             .build()
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
