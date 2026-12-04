@@ -32,6 +32,7 @@ import {
   ScrollReveal,
   SecondaryButton,
   StatusBadge,
+  TextInput,
   triggerTouchRipple,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
@@ -237,8 +238,8 @@ export function HomeDashboardScreen() {
       <div className="umrn-stack-md animate-fade-up">
         {/* Command Center Radar Hero */}
         <section className="umrn-dash-hero umrn-stack-md" aria-label="Protection Command Center">
-          <div className="umrn-row-between umrn-wrap" style={{ gap: 14 }}>
-            <div className="umrn-stack-sm" style={{ flex: '1 1 220px' }}>
+          <div className="umrn-row-between umrn-wrap" style={{ gap: 12 }}>
+            <div className="umrn-stack-sm" style={{ flex: '1 1 min(220px, 100%)', minWidth: 0 }}>
               <div>
                 <span className="umrn-dash-hero__badge">
                   <span
@@ -282,7 +283,8 @@ export function HomeDashboardScreen() {
                 background: '#ffffff',
                 color: '#0a3376',
                 boxShadow: '0 8px 20px rgba(0,0,0,0.22)',
-                flex: '1 1 170px',
+                flex: '1 1 min(170px, 100%)',
+                minWidth: 0,
               }}
             >
               Locate My Phone
@@ -297,7 +299,8 @@ export function HomeDashboardScreen() {
                   background: 'rgba(255,255,255,0.18)',
                   color: '#ffffff',
                   borderColor: 'rgba(255,255,255,0.38)',
-                  flex: '1 1 190px',
+                  flex: '1 1 min(190px, 100%)',
+                  minWidth: 0,
                 }}
               >
                 Turn On Location & Monitor
@@ -408,7 +411,7 @@ export function HomeDashboardScreen() {
                       className="umrn-dash-device-row"
                       onPointerDown={triggerTouchRipple}
                     >
-                      <div className="umrn-row" style={{ gap: 12, flex: '1 1 200px' }}>
+                      <div className="umrn-row" style={{ gap: 12, flex: '1 1 min(200px, 100%)', minWidth: 0 }}>
                         <div className="umrn-device-card__icon" aria-hidden="true">
                           <Smartphone size={20} />
                         </div>
@@ -566,11 +569,15 @@ export function HomeDashboardScreen() {
                 <form onSubmit={handleSaveSmsLocate} className="umrn-stack-sm">
                   <div className="umrn-grid-2">
                     {devices.length > 1 && (
-                      <label style={{ gridColumn: '1 / -1', fontSize: '0.8rem', fontWeight: 600 }}>
-                        Protected Phone
+                      <div className="umrn-field" style={{ gridColumn: '1 / -1' }}>
+                        <label htmlFor="sms-locate-device" className="umrn-field__label">
+                          Protected Phone
+                        </label>
                         <select
+                          id="sms-locate-device"
                           aria-label="Protected Phone for Offline SMS Locate"
-                          className="umrn-field__input"
+                          className="umrn-field__control"
+                          style={{ width: '100%' }}
                           value={smsDeviceId || devices[0]?.deviceId || ''}
                           onChange={(e) => {
                             const nextId = e.target.value;
@@ -580,7 +587,6 @@ export function HomeDashboardScreen() {
                             setSmsKeyword(nextDev?.offlineSmsKeyword || 'UMRN LOCATE');
                             setSmsFeedback({ type: '', text: '' });
                           }}
-                          style={{ marginTop: 4 }}
                         >
                           {devices.map((d) => (
                             <option key={d.deviceId} value={d.deviceId}>
@@ -588,34 +594,25 @@ export function HomeDashboardScreen() {
                             </option>
                           ))}
                         </select>
-                      </label>
+                      </div>
                     )}
 
-                    <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>
-                      Trusted Family Phone Number
-                      <input
-                        type="tel"
-                        aria-label="Trusted Family Phone Number"
-                        className="umrn-field__input"
-                        placeholder="+919876543210"
-                        value={smsTrustedPhone}
-                        onChange={(e) => setSmsTrustedPhone(e.target.value)}
-                        style={{ marginTop: 4 }}
-                      />
-                    </label>
+                    <TextInput
+                      label="Trusted Family Phone Number"
+                      type="tel"
+                      inputMode="tel"
+                      placeholder="+919876543210"
+                      value={smsTrustedPhone}
+                      onChange={(e) => setSmsTrustedPhone(e.target.value)}
+                    />
 
-                    <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>
-                      Secret SMS Keyword
-                      <input
-                        type="text"
-                        aria-label="Secret SMS Keyword"
-                        className="umrn-field__input"
-                        placeholder="UMRN LOCATE"
-                        value={smsKeyword}
-                        onChange={(e) => setSmsKeyword(e.target.value.toUpperCase())}
-                        style={{ marginTop: 4 }}
-                      />
-                    </label>
+                    <TextInput
+                      label="Secret SMS Keyword"
+                      type="text"
+                      placeholder="UMRN LOCATE"
+                      value={smsKeyword}
+                      onChange={(e) => setSmsKeyword(e.target.value.toUpperCase())}
+                    />
                   </div>
 
                   <div className="umrn-row umrn-wrap" style={{ gap: 8 }}>

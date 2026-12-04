@@ -10,7 +10,7 @@ export function AppHeader({ title = 'UMRN', subtitle, showBack = false, rightAct
   return (
     <header className="umrn-header">
       <div className="umrn-header__inner">
-        <div className="umrn-row" style={{ gap: 10, minWidth: 0 }}>
+        <div className="umrn-row" style={{ gap: 10, minWidth: 0, flex: '1 1 0%' }}>
           {showBack ? (
             <button
               type="button"
@@ -51,12 +51,22 @@ export function AppHeader({ title = 'UMRN', subtitle, showBack = false, rightAct
               {title}
             </div>
             {subtitle && (
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{subtitle}</div>
+              <div
+                style={{
+                  fontSize: '0.72rem',
+                  color: 'var(--text-muted)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {subtitle}
+              </div>
             )}
           </div>
         </div>
 
-        <div className="umrn-row" style={{ gap: 8 }}>
+        <div className="umrn-row" style={{ gap: 6, flexShrink: 0 }}>
           {rightAction}
           <button
             type="button"
@@ -65,6 +75,7 @@ export function AppHeader({ title = 'UMRN', subtitle, showBack = false, rightAct
             style={{
               width: 36,
               height: 36,
+              flexShrink: 0,
               borderRadius: 'var(--radius-md)',
               border: '1px solid var(--border-subtle)',
               background: 'var(--bg-surface)',

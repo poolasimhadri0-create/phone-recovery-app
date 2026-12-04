@@ -384,7 +384,7 @@ export function RecoverMapScreen() {
           {/* Device Selector */}
           <div className="umrn-card" style={{ padding: 14 }}>
             <div className="umrn-row-between umrn-wrap">
-              <div style={{ flex: 1, minWidth: 200 }}>
+              <div style={{ flex: '1 1 min(200px, 100%)', minWidth: 0 }}>
                 <label htmlFor="recover-device-select" className="umrn-field__label" style={{ display: 'block', marginBottom: 6 }}>
                   Target Smartphone
                 </label>
