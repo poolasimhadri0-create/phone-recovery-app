@@ -5,7 +5,7 @@ from app.core.database import get_db
 from app.dependencies.auth import AuthContext, get_current_auth
 from app.schemas.device import DeviceResponse
 from app.schemas.location import LostModeRequest, LostModeResponse
-from app.services.geocoding_service import reverse_geocode_address
+from app.services.geocoding_service import resolve_address_for_user, reverse_geocode_address
 from app.services.recovery_service import RecoveryService
 
 router = APIRouter(prefix="/devices", tags=["Recovery & Lost Mode"])
@@ -42,8 +42,14 @@ async def locate_request(
 ):
     res = RecoveryService(db).request_remote_locate(owner_id=auth.user.id, device_id=device_id)
     last_loc = res.get("last_location") if isinstance(res, dict) else None
-    if last_loc and not last_loc.get("address_label") and last_loc.get("latitude") is not None:
-        addr = await reverse_geocode_address(last_loc["latitude"], last_loc["longitude"])
+    if last_loc and last_loc.get("latitude") is not None:
+        addr = await resolve_address_for_user(
+            db,
+            auth.user.id,
+            last_loc["latitude"],
+            last_loc["longitude"],
+            base_resolver=reverse_geocode_address,
+        )
         if addr:
             last_loc["address_label"] = addr
     return res

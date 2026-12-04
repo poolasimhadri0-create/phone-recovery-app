@@ -75,6 +75,8 @@ export const API_ENDPOINTS = {
   DEVICE_LAST_LOCATION: (deviceId) => `/api/v1/devices/${encodeURIComponent(deviceId)}/last-location`,
   DEVICE_LOCATION_HISTORY: (deviceId) =>
     `/api/v1/devices/${encodeURIComponent(deviceId)}/location-history`,
+  SAVED_PLACES: '/api/v1/saved-places',
+  SAVED_PLACE_DELETE: (placeId) => `/api/v1/saved-places/${encodeURIComponent(placeId)}`,
 
   DEVICE_LOST_MODE: (deviceId) => `/api/v1/devices/${encodeURIComponent(deviceId)}/lost-mode`,
   DEVICE_CANCEL_LOST_MODE: (deviceId) =>

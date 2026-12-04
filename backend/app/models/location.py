@@ -52,3 +52,23 @@ class LocationHistory(Base):
     device_timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     server_received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SavedPlace(Base):
+    """User-pinned exact building/PG/home/office name matched by GPS geofence radius."""
+
+    __tablename__ = "saved_places"
+    __table_args__ = (Index("ix_saved_places_user", "user_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    place_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    latitude: Mapped[float] = mapped_column(Float(precision=53), nullable=False)
+    longitude: Mapped[float] = mapped_column(Float(precision=53), nullable=False)
+    radius_meters: Mapped[float] = mapped_column(Float, default=90.0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now, nullable=False
+    )

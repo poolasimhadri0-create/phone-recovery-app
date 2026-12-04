@@ -25,35 +25,37 @@ class LocationRepository:
         server_received_at: datetime,
         expires_at: Optional[datetime],
         metadata_json: Optional[str],
+        update_latest: bool = True,
     ) -> tuple[DeviceLocation, LocationHistory]:
         existing = self.db.execute(
             select(DeviceLocation).where(DeviceLocation.device_id_fk == device_id_fk)
         ).scalar_one_or_none()
 
-        if existing is None:
-            existing = DeviceLocation(
-                device_id_fk=device_id_fk,
-                latitude=latitude,
-                longitude=longitude,
-                accuracy_meters=accuracy_meters,
-                source=source,
-                provenance_trust=provenance_trust,
-                signature_verified=signature_verified,
-                device_timestamp=device_timestamp,
-                server_received_at=server_received_at,
-                metadata_json=metadata_json,
-            )
-            self.db.add(existing)
-        else:
-            existing.latitude = latitude
-            existing.longitude = longitude
-            existing.accuracy_meters = accuracy_meters
-            existing.source = source
-            existing.provenance_trust = provenance_trust
-            existing.signature_verified = signature_verified
-            existing.device_timestamp = device_timestamp
-            existing.server_received_at = server_received_at
-            existing.metadata_json = metadata_json
+        if update_latest:
+            if existing is None:
+                existing = DeviceLocation(
+                    device_id_fk=device_id_fk,
+                    latitude=latitude,
+                    longitude=longitude,
+                    accuracy_meters=accuracy_meters,
+                    source=source,
+                    provenance_trust=provenance_trust,
+                    signature_verified=signature_verified,
+                    device_timestamp=device_timestamp,
+                    server_received_at=server_received_at,
+                    metadata_json=metadata_json,
+                )
+                self.db.add(existing)
+            else:
+                existing.latitude = latitude
+                existing.longitude = longitude
+                existing.accuracy_meters = accuracy_meters
+                existing.source = source
+                existing.provenance_trust = provenance_trust
+                existing.signature_verified = signature_verified
+                existing.device_timestamp = device_timestamp
+                existing.server_received_at = server_received_at
+                existing.metadata_json = metadata_json
 
         history_row = LocationHistory(
             device_id_fk=device_id_fk,

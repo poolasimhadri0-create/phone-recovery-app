@@ -10,7 +10,7 @@ from app.repositories.security_repository import SecurityRepository
 from app.schemas.assistant_security import AssistantChatRequest, AssistantChatResponse
 from app.services.device_service import DeviceService, compute_location_freshness, is_device_online
 from app.services.discovery_service import DiscoveryService
-from app.services.geocoding_service import reverse_geocode_address
+from app.services.geocoding_service import resolve_address_for_user, reverse_geocode_address
 from app.services.locate_hub import locate_hub
 
 _IST_TZ = timezone(timedelta(hours=5, minutes=30), name="IST")
@@ -113,7 +113,13 @@ class AssistantService:
                 lng = latest.longitude
                 source = latest.source
                 accuracy = latest.accuracy_meters
-                addr_name = await reverse_geocode_address(lat, lng)
+                addr_name = await resolve_address_for_user(
+                    self.db,
+                    owner_id,
+                    lat,
+                    lng,
+                    base_resolver=reverse_geocode_address,
+                )
 
             ble_sighting = None
             if latest is None or not online:

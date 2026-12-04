@@ -5,6 +5,7 @@ import {
   Crosshair,
   ExternalLink,
   History,
+  MapPin,
   Navigation,
   RefreshCw,
   Smartphone,
@@ -18,6 +19,7 @@ import {
   PrimaryButton,
   SecondaryButton,
   StatusBadge,
+  TextInput,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
 import {
@@ -43,6 +45,10 @@ export function RecoverMapScreen() {
   const [locating, setLocating] = useState(false);
   const [networkError, setNetworkError] = useState('');
   const [bleCrowdSpot, setBleCrowdSpot] = useState(null);
+  const [pinEditorOpen, setPinEditorOpen] = useState(false);
+  const [pinPlaceName, setPinPlaceName] = useState('');
+  const [pinSaving, setPinSaving] = useState(false);
+  const [pinNotice, setPinNotice] = useState('');
   const locateRunRef = useRef(0);
   const mountedRef = useRef(true);
 
@@ -359,6 +365,37 @@ export function RecoverMapScreen() {
     }
   };
 
+  const handleSaveExactPlace = async (e) => {
+    e.preventDefault();
+    if (!hasCoords || !pinPlaceName.trim() || !selectedDevice) return;
+    setPinSaving(true);
+    setPinNotice('');
+    try {
+      const repo = getDeviceRepository();
+      await repo.saveExactPlace({
+        placeName: pinPlaceName.trim(),
+        latitude: location.latitude,
+        longitude: location.longitude,
+        radiusMeters: 90,
+      });
+      const updatedLoc = await repo.getLastLocation(selectedDevice.deviceId).catch(() => null);
+      if (updatedLoc) {
+        setLocation(updatedLoc);
+      } else {
+        setLocation((prev) =>
+          prev ? { ...prev, addressLabel: pinPlaceName.trim() } : prev
+        );
+      }
+      setPinNotice(`Saved exact location name "${pinPlaceName.trim()}" for this GPS spot.`);
+      setPinEditorOpen(false);
+      setPinPlaceName('');
+    } catch (err) {
+      setPinNotice(err?.message || 'Could not save exact place name.');
+    } finally {
+      setPinSaving(false);
+    }
+  };
+
   const hasCoords =
     location && typeof location.latitude === 'number' && typeof location.longitude === 'number';
   const directionsUrl = hasCoords
@@ -558,6 +595,56 @@ export function RecoverMapScreen() {
                 </span>
               </div>
               <LocationCard location={location} />
+              {hasCoords && (
+                <div
+                  style={{
+                    marginTop: 6,
+                    paddingTop: 10,
+                    borderTop: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  {!pinEditorOpen ? (
+                    <div className="umrn-row-between umrn-wrap" style={{ gap: 8 }}>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                        Building/PG name missing on public map? Pin your exact place name here.
+                      </span>
+                      <SecondaryButton
+                        size="sm"
+                        icon={MapPin}
+                        onClick={() => {
+                          setPinNotice('');
+                          setPinEditorOpen(true);
+                        }}
+                      >
+                        Pin Exact Place Name
+                      </SecondaryButton>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleSaveExactPlace} className="umrn-stack-sm">
+                      <TextInput
+                        id="exact-place-name"
+                        label="Exact Building / PG / Home Name for These Coordinates"
+                        placeholder="e.g. Thanish PG for Gents"
+                        value={pinPlaceName}
+                        onChange={(e) => setPinPlaceName(e.target.value)}
+                      />
+                      <div className="umrn-row" style={{ gap: 8 }}>
+                        <PrimaryButton type="submit" size="sm" loading={pinSaving} disabled={pinPlaceName.trim().length < 2}>
+                          Save Exact Place
+                        </PrimaryButton>
+                        <SecondaryButton type="button" size="sm" onClick={() => setPinEditorOpen(false)}>
+                          Cancel
+                        </SecondaryButton>
+                      </div>
+                    </form>
+                  )}
+                  {pinNotice && (
+                    <div style={{ marginTop: 8, fontSize: '0.78rem', fontWeight: 600, color: 'var(--status-success)' }}>
+                      {pinNotice}
+                    </div>
+                  )}
+                </div>
+              )}
             </section>
           )}
         </div>

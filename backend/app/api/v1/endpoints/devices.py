@@ -3,11 +3,13 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, Query, WebSocket, WebSocketDisconnect, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal, get_db
 from app.core.security import decode_jwt_token, ensure_utc, utc_now
 from app.dependencies.auth import AuthContext, get_current_auth
+from app.models.location import SavedPlace
 from app.repositories.user_repository import UserRepository
 from app.schemas.device import (
     DeviceBindKeyRequest,
@@ -18,7 +20,12 @@ from app.schemas.device import (
     DeviceSmsLocateConfigRequest,
 )
 from app.services.device_service import DeviceService
-from app.services.geocoding_service import reverse_geocode_address
+from app.services.geocoding_service import (
+    match_saved_place_name,
+    resolve_address_for_user,
+    resolve_address_from_places,
+    reverse_geocode_address,
+)
 from app.services.locate_hub import locate_hub
 
 router = APIRouter(prefix="/devices", tags=["Devices"])
@@ -39,13 +46,32 @@ async def list_devices(
     db: Session = Depends(get_db),
 ):
     devices = DeviceService(db).list_owned_devices(auth.user.id)
-    missing = [d.last_location for d in devices if d.last_location and not d.last_location.address_label]
-    if missing:
+    places = list(
+        db.execute(select(SavedPlace).where(SavedPlace.user_id == auth.user.id)).scalars().all()
+    )
+    to_resolve = [
+        d.last_location
+        for d in devices
+        if d.last_location
+        and (
+            not d.last_location.address_label
+            or match_saved_place_name(places, d.last_location.latitude, d.last_location.longitude)
+        )
+    ]
+    if to_resolve:
         resolved = await asyncio.gather(
-            *(reverse_geocode_address(loc.latitude, loc.longitude) for loc in missing),
+            *(
+                resolve_address_from_places(
+                    places,
+                    loc.latitude,
+                    loc.longitude,
+                    base_resolver=reverse_geocode_address,
+                )
+                for loc in to_resolve
+            ),
             return_exceptions=True,
         )
-        for loc, label in zip(missing, resolved):
+        for loc, label in zip(to_resolve, resolved):
             if isinstance(label, str) and label:
                 loc.address_label = label
     return DeviceListResponse(devices=devices, total=len(devices))
@@ -58,10 +84,16 @@ async def get_device(
     db: Session = Depends(get_db),
 ):
     dev = DeviceService(db).get_owned_device(owner_id=auth.user.id, device_id=device_id)
-    if dev.last_location and not dev.last_location.address_label:
-        dev.last_location.address_label = await reverse_geocode_address(
-            dev.last_location.latitude, dev.last_location.longitude
+    if dev.last_location:
+        resolved = await resolve_address_for_user(
+            db,
+            auth.user.id,
+            dev.last_location.latitude,
+            dev.last_location.longitude,
+            base_resolver=reverse_geocode_address,
         )
+        if resolved:
+            dev.last_location.address_label = resolved
     return dev
 
 

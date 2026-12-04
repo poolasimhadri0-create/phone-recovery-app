@@ -375,3 +375,93 @@ def test_exact_poi_address_label_on_last_location_devices_and_locate_request(cli
     locate = client.post(f"/api/v1/devices/{device_id}/locate-request", headers={"Authorization": f"Bearer {token}"})
     assert locate.status_code == 200
     assert locate.json()["last_location"]["address_label"] == "Tanish PG for Gents, 100 Feet Road, Madhapur, Hyderabad"
+
+
+def test_saved_exact_place_pin_and_accuracy_protection(client, monkeypatch):
+    from app.api.v1.endpoints import devices as dev_ep
+    from app.api.v1.endpoints import locations as loc_ep
+    from app.api.v1.endpoints import recovery as rec_ep
+
+    async def fake_road_geocode(lat: float, lng: float):
+        return "2nd Cross Road, BTM Layout 2nd Stage, Bengaluru"
+
+    monkeypatch.setattr(dev_ep, "reverse_geocode_address", fake_road_geocode)
+    monkeypatch.setattr(loc_ep, "reverse_geocode_address", fake_road_geocode)
+    monkeypatch.setattr(rec_ep, "reverse_geocode_address", fake_road_geocode)
+
+    token = _register_user(client, "firebase-token-user-a")
+    _, pub_pem = generate_ed25519_pem_pair()
+    dev = client.post(
+        "/api/v1/devices/enroll",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"device_name": "OPPO CPH2705", "public_key": pub_pem},
+    ).json()
+    device_id = dev["device_id"]
+
+    # Precise GPS fix (±15m)
+    now = datetime.now(timezone.utc)
+    ing_gps = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "latitude": 12.9162332,
+            "longitude": 77.6076577,
+            "accuracy": 15.5,
+            "timestamp": now.isoformat(),
+            "source": "Android Fused GPS",
+            "nonce": "nonce-gps-pin-01",
+        },
+    )
+    assert ing_gps.status_code == 201
+    assert ing_gps.json()["address_label"] == "2nd Cross Road, BTM Layout 2nd Stage, Bengaluru"
+
+    # Coarse IP/Wi-Fi fallback (±1200m) arriving right after must NOT overwrite precise GPS
+    ing_coarse = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "latitude": 12.9138688,
+            "longitude": 77.6028525,
+            "accuracy": 1200.0,
+            "timestamp": (now + timedelta(seconds=10)).isoformat(),
+            "source": "Browser Network / Wi-Fi Geolocation",
+            "nonce": "nonce-coarse-ip-02",
+        },
+    )
+    assert ing_coarse.status_code == 201
+    assert ing_coarse.json()["latitude"] == 12.9162332
+    assert ing_coarse.json()["accuracy_meters"] == 15.5
+
+    # Pinning exact place name attaches "Thanish PG for Gents" to device & assistant locations
+    saved = client.post(
+        "/api/v1/saved-places",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "place_name": "Thanish PG for Gents",
+            "latitude": 12.9162332,
+            "longitude": 77.6076577,
+            "radius_meters": 90.0,
+        },
+    )
+    assert saved.status_code == 201
+    place_id = saved.json()["id"]
+
+    listed = client.get("/api/v1/saved-places", headers={"Authorization": f"Bearer {token}"})
+    assert listed.status_code == 200
+    assert len(listed.json()) == 1
+    assert listed.json()[0]["place_name"] == "Thanish PG for Gents"
+
+    last = client.get(f"/api/v1/devices/{device_id}/last-location", headers={"Authorization": f"Bearer {token}"})
+    assert last.status_code == 200
+    assert last.json()["address_label"] == "Thanish PG for Gents, 2nd Cross Road, BTM Layout 2nd Stage, Bengaluru"
+
+    chat = client.post(
+        "/api/v1/assistant/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "Na phone ekkada undhi?", "device_id": device_id},
+    )
+    assert chat.status_code == 200
+    assert "Thanish PG for Gents" in chat.json()["reply"]
+
+    deleted = client.delete(f"/api/v1/saved-places/{place_id}", headers={"Authorization": f"Bearer {token}"})
+    assert deleted.status_code == 204

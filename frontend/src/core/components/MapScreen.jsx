@@ -29,17 +29,29 @@ function SatelliteStreetLeafletView({ mapTilerApiKey, location, deviceName }) {
   const tileLayersRef = useRef([]);
   const markerRef = useRef(null);
   const circleRef = useRef(null);
-  const [layerMode, setLayerMode] = useState('satellite'); // 'satellite' | 'streets'
+  // Default to Google Maps embed when no custom MapTiler key is active so exact local POIs/buildings render cleanly
+  const [layerMode, setLayerMode] = useState(mapTilerApiKey ? 'satellite' : 'google'); // 'google' | 'satellite' | 'streets'
   const [mapTilerFailed, setMapTilerFailed] = useState(false);
 
   const isLive = location.freshness === LOCATION_FRESHNESS.LIVE;
 
   useEffect(() => {
+    if (layerMode === 'google') {
+      if (mapRef.current) {
+        mapRef.current.remove();
+        mapRef.current = null;
+        tileLayersRef.current = [];
+        markerRef.current = null;
+        circleRef.current = null;
+      }
+      return undefined;
+    }
+
     if (!containerRef.current || mapRef.current) return undefined;
 
     const map = L.map(containerRef.current, {
       center: [location.latitude, location.longitude],
-      zoom: 16,
+      zoom: 17,
       zoomControl: true,
     });
     mapRef.current = map;
@@ -51,11 +63,11 @@ function SatelliteStreetLeafletView({ mapTilerApiKey, location, deviceName }) {
       markerRef.current = null;
       circleRef.current = null;
     };
-  }, []);
+  }, [layerMode]);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || layerMode === 'google') return;
 
     tileLayersRef.current.forEach((layer) => layer.remove());
     tileLayersRef.current = [];
@@ -108,10 +120,10 @@ function SatelliteStreetLeafletView({ mapTilerApiKey, location, deviceName }) {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || layerMode === 'google') return;
 
     const latLng = [location.latitude, location.longitude];
-    map.flyTo(latLng, Math.max(map.getZoom() || 16, 16), { duration: 0.7 });
+    map.flyTo(latLng, Math.max(map.getZoom() || 17, 17), { duration: 0.7 });
 
     if (markerRef.current) markerRef.current.remove();
     if (circleRef.current) circleRef.current.remove();
@@ -150,36 +162,100 @@ function SatelliteStreetLeafletView({ mapTilerApiKey, location, deviceName }) {
         weight: 1.5,
       }).addTo(map);
     }
-  }, [location.latitude, location.longitude, location.timestamp, location.accuracyMeters, deviceName, isLive]);
+  }, [layerMode, location.latitude, location.longitude, location.timestamp, location.accuracyMeters, deviceName, isLive]);
+
+  const googleEmbedUrl = `https://maps.google.com/maps?q=${encodeURIComponent(
+    `${location.latitude},${location.longitude}`
+  )}&z=19&output=embed`;
 
   return (
     <>
-      <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
-      <button
-        type="button"
-        onClick={() => setLayerMode((m) => (m === 'satellite' ? 'streets' : 'satellite'))}
-        aria-label={`Switch to ${layerMode === 'satellite' ? 'Street' : 'Satellite'} map view`}
-        style={{
-          position: 'absolute',
-          top: isLive ? 12 : 56,
-          right: 12,
-          zIndex: 500,
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 6,
-          padding: '8px 12px',
-          borderRadius: 'var(--radius-md)',
-          border: '1px solid var(--border-strong)',
-          background: 'var(--bg-surface)',
-          color: 'var(--text-primary)',
-          fontSize: '0.8rem',
-          fontWeight: 700,
-          boxShadow: 'var(--shadow-sm)',
-        }}
-      >
-        <Layers size={15} aria-hidden="true" />
-        <span>{layerMode === 'satellite' ? 'Satellite' : 'Streets'}</span>
-      </button>
+      {layerMode === 'google' ? (
+        <iframe
+          title={`Google Maps live view for ${deviceName}`}
+          src={googleEmbedUrl}
+          style={{ width: '100%', height: '100%', border: 0, display: 'block' }}
+          loading="lazy"
+          referrerPolicy="no-referrer-when-downgrade"
+          allowFullScreen
+        />
+      ) : (
+        <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+      )}
+
+      {mapTilerApiKey ? (
+        <button
+          type="button"
+          onClick={() => setLayerMode((m) => (m === 'satellite' ? 'streets' : 'satellite'))}
+          aria-label={`Switch to ${layerMode === 'satellite' ? 'Street' : 'Satellite'} map view`}
+          style={{
+            position: 'absolute',
+            top: isLive ? 12 : 56,
+            right: 12,
+            zIndex: 500,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '8px 12px',
+            borderRadius: 'var(--radius-md)',
+            border: '1px solid var(--border-strong)',
+            background: 'var(--bg-surface)',
+            color: 'var(--text-primary)',
+            fontSize: '0.8rem',
+            fontWeight: 700,
+            boxShadow: 'var(--shadow-sm)',
+          }}
+        >
+          <Layers size={15} aria-hidden="true" />
+          <span>{layerMode === 'satellite' ? 'Satellite' : 'Streets'}</span>
+        </button>
+      ) : (
+        <div
+          role="group"
+          aria-label="Map layer mode"
+          style={{
+            position: 'absolute',
+            top: isLive ? 12 : 56,
+            right: 12,
+            zIndex: 500,
+            display: 'inline-flex',
+            gap: 4,
+            padding: 4,
+            borderRadius: 'var(--radius-md)',
+            border: '1px solid var(--border-strong)',
+            background: 'rgba(15, 23, 42, 0.84)',
+            backdropFilter: 'blur(8px)',
+            boxShadow: 'var(--shadow-sm)',
+          }}
+        >
+          {[
+            { id: 'google', label: 'Google Map' },
+            { id: 'satellite', label: 'Satellite' },
+            { id: 'streets', label: 'Streets' },
+          ].map((tab) => {
+            const active = layerMode === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setLayerMode(tab.id)}
+                style={{
+                  border: 0,
+                  borderRadius: 8,
+                  padding: '6px 10px',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  background: active ? 'var(--color-primary)' : 'transparent',
+                  color: active ? '#ffffff' : '#cbd5e1',
+                }}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </>
   );
 }

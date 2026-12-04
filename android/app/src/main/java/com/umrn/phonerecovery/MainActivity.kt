@@ -345,7 +345,8 @@ class MainActivity : ComponentActivity() {
                                             val host = uri.host.orEmpty()
                                             val appHost = Uri.parse(homeUrl).host.orEmpty()
                                             val isHttps = uri.scheme.equals("https", ignoreCase = true)
-                                            if (isHttps && (host == appHost || host.endsWith("firebaseapp.com") || (host.endsWith("google.com") && uri.path?.contains("/_/auth") == true))) {
+                                            // Keep embedded iframe loads (such as Google Maps embed & Firebase auth iframes) inside WebView
+                                            if (isHttps && (request?.isForMainFrame == false || host == appHost || host.endsWith("firebaseapp.com") || (host.endsWith("google.com") && (uri.path?.contains("/_/auth") == true || uri.path?.startsWith("/maps/embed") == true)))) {
                                                 return false
                                             }
                                             runCatching {

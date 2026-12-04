@@ -7,18 +7,21 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.router import api_v1_router
 from app.core.config import get_settings
-from app.core.database import engine, get_db
+from app.core.database import Base, engine, get_db
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
 from app.integrations.aws.secrets import load_aws_secrets_into_env
 from app.integrations.whatsapp.ws_gateway import whatsapp_ws_gateway
 from app.middleware.correlation import CorrelationIdMiddleware
+from app.models.location import SavedPlace
 
 
 def ensure_runtime_columns() -> None:
-    """Safely add additive columns on existing MySQL/SQLite databases without breaking startup."""
+    """Safely add additive columns and tables on existing MySQL/SQLite databases without breaking startup."""
     try:
         inspector = inspect(engine)
+        if not inspector.has_table("saved_places"):
+            Base.metadata.create_all(bind=engine, tables=[SavedPlace.__table__])
         with engine.begin() as conn:
             if inspector.has_table("devices"):
                 cols = {c["name"] for c in inspector.get_columns("devices")}

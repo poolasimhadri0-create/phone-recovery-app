@@ -84,18 +84,18 @@ async def _fetch_photon(client: httpx.AsyncClient, lat: float, lng: float) -> di
 
 
 async def _fetch_nearest_osm_poi(client: httpx.AsyncClient, lat: float, lng: float) -> Optional[str]:
-    """Query Overpass within 65m for exact building/PG/hostel/shop/apartment names."""
+    """Query Overpass within 40m for exact building/PG/hostel/shop/apartment names."""
     query = (
         f"[out:json][timeout:3];("
-        f'node(around:65,{lat:.6f},{lng:.6f})["name"];'
-        f'way(around:65,{lat:.6f},{lng:.6f})["name"];'
+        f'node(around:40,{lat:.6f},{lng:.6f})["name"];'
+        f'way(around:40,{lat:.6f},{lng:.6f})["name"];'
         f");out center 8;"
     )
     try:
         resp = await client.post(
             "https://overpass-api.de/api/interpreter",
             data={"data": query},
-            headers={"User-Agent": "MobileRecoveryUMRN/1.0"},
+            headers={"User-Agent": "MobileRecoveryUMRN/1.0", "Accept": "application/json"},
         )
         if resp.status_code != 200:
             return None
@@ -117,12 +117,25 @@ async def _fetch_nearest_osm_poi(client: httpx.AsyncClient, lat: float, lng: flo
             if elat is None or elng is None:
                 continue
             dist = _haversine_meters(lat, lng, float(elat), float(elng))
-            if dist < best_dist and dist <= 65.0:
+            if dist < best_dist and dist <= 40.0:
                 best_dist = dist
                 best_name = name
         return best_name
     except Exception:
         return None
+
+
+def match_saved_place_name(saved_places: list, lat: float, lng: float) -> Optional[str]:
+    """Return the closest user-pinned exact place name within its geofence radius."""
+    best_name: Optional[str] = None
+    best_dist = 1e9
+    for place in saved_places or []:
+        radius = max(20.0, float(getattr(place, "radius_meters", 90.0) or 90.0))
+        dist = _haversine_meters(lat, lng, float(place.latitude), float(place.longitude))
+        if dist <= radius and dist < best_dist:
+            best_dist = dist
+            best_name = str(place.place_name).strip()
+    return best_name
 
 
 async def reverse_geocode_address(lat: float, lng: float) -> Optional[str]:
@@ -157,7 +170,13 @@ async def reverse_geocode_address(lat: float, lng: float) -> Optional[str]:
             if not poi_name:
                 poi_name = await _fetch_nearest_osm_poi(client, lat, lng)
 
-            area = addr.get("neighbourhood") or addr.get("suburb") or phot.get("district") or phot.get("locality")
+            area = (
+                addr.get("quarter")
+                or addr.get("suburb")
+                or phot.get("district")
+                or addr.get("neighbourhood")
+                or phot.get("locality")
+            )
             city = addr.get("city") or addr.get("town") or phot.get("city") or addr.get("state_district") or addr.get("state")
 
             label = _format_address_parts([poi_name, street_with_num, area, city]) or nom.get("display_name")
@@ -169,3 +188,35 @@ async def reverse_geocode_address(lat: float, lng: float) -> Optional[str]:
             return label
     except Exception:
         return None
+
+
+async def resolve_address_from_places(
+    saved_places: list,
+    lat: float,
+    lng: float,
+    base_resolver=None,
+) -> Optional[str]:
+    """Combine user-pinned exact place name (when within radius) with street/area reverse geocode."""
+    pinned = match_saved_place_name(saved_places, lat, lng)
+    resolver = base_resolver or reverse_geocode_address
+    base_label = await resolver(lat, lng)
+    if pinned and base_label:
+        return _format_address_parts([pinned, base_label])
+    return pinned or base_label
+
+
+async def resolve_address_for_user(
+    db,
+    owner_id: str,
+    lat: float,
+    lng: float,
+    base_resolver=None,
+) -> Optional[str]:
+    """Resolve user-pinned exact place + reverse-geocoded street/area for an owner."""
+    from sqlalchemy import select
+    from app.models.location import SavedPlace
+
+    places = list(
+        db.execute(select(SavedPlace).where(SavedPlace.user_id == owner_id)).scalars().all()
+    )
+    return await resolve_address_from_places(places, lat, lng, base_resolver=base_resolver)

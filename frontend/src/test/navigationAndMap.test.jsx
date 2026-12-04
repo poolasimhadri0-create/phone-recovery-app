@@ -344,4 +344,31 @@ describe('Navigation & Map States', () => {
       tokenManager.clearSession();
     }
   });
+
+  it('defaults MapScreen to live Google Map embed with Satellite/Streets toggle when no API key is set', () => {
+    vi.spyOn(envConfig, 'googleMapsApiKey', 'get').mockReturnValue('');
+    vi.spyOn(envConfig, 'mapTilerApiKey', 'get').mockReturnValue('');
+
+    render(
+      <MapScreen
+        location={{
+          latitude: 12.9162332,
+          longitude: 77.6076577,
+          accuracyMeters: 15,
+          timestamp: new Date().toISOString(),
+          freshness: LOCATION_FRESHNESS.LIVE,
+        }}
+        deviceName="OPPO CPH2705"
+      />
+    );
+
+    const iframe = screen.getByTitle(/Google Maps live view for OPPO CPH2705/i);
+    expect(iframe).toHaveAttribute(
+      'src',
+      expect.stringContaining('12.9162332%2C77.6076577')
+    );
+    expect(screen.getByRole('button', { name: 'Google Map' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Satellite' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Streets' })).toBeInTheDocument();
+  });
 });

@@ -272,4 +272,22 @@ export const prodDeviceRepository = {
     const payload = await apiClient.get(url);
     return Array.isArray(payload?.reports) ? payload.reports : [];
   },
+
+  async listSavedPlaces() {
+    const payload = await apiClient.get(API_ENDPOINTS.SAVED_PLACES);
+    return Array.isArray(payload) ? payload : [];
+  },
+
+  async saveExactPlace({ placeName, latitude, longitude, radiusMeters = 90 }) {
+    return apiClient.post(API_ENDPOINTS.SAVED_PLACES, {
+      place_name: String(placeName || '').trim(),
+      latitude: Number(latitude),
+      longitude: Number(longitude),
+      radius_meters: Number(radiusMeters) || 90,
+    });
+  },
+
+  async deleteSavedPlace(placeId) {
+    return apiClient.delete(API_ENDPOINTS.SAVED_PLACE_DELETE(placeId));
+  },
 };

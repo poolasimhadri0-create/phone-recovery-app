@@ -100,8 +100,20 @@ class LocationService:
             provenance_trust = "device_signed_verified"
 
         server_now = utc_now()
+        incoming_ts = ensure_utc(req.timestamp)
+        existing = self.location_repo.get_latest(device.id)
+        keep_precise_existing = bool(
+            existing is not None
+            and existing.accuracy_meters is not None
+            and existing.accuracy_meters <= 35.0
+            and (incoming_ts - ensure_utc(existing.device_timestamp)) <= timedelta(minutes=20)
+            and req.accuracy is not None
+            and req.accuracy > 150.0
+        )
+
         device.last_seen_at = server_now
-        device.last_location_at = ensure_utc(req.timestamp)
+        if not keep_precise_existing:
+            device.last_location_at = incoming_ts
         if device.battery_permitted and req.battery_level is not None:
             device.last_battery_level = req.battery_level
 
@@ -116,10 +128,11 @@ class LocationService:
             source=req.source,
             provenance_trust=provenance_trust,
             signature_verified=signature_verified,
-            device_timestamp=ensure_utc(req.timestamp),
+            device_timestamp=incoming_ts,
             server_received_at=server_now,
             expires_at=retention_exp,
             metadata_json=metadata_str,
+            update_latest=not keep_precise_existing,
         )
 
         self.notifications.notify_user(
