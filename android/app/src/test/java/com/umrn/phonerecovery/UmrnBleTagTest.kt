@@ -1,6 +1,6 @@
 package com.umrn.phonerecovery
 
-import com.umrn.phonerecovery.service.UmrnBleMeshManager
+import com.umrn.phonerecovery.service.UmrnBleCodec
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -10,7 +10,7 @@ class UmrnBleTagTest {
     @Test
     fun `decodes and re-encodes 12-byte BLE beacon tag cleanly`() {
         val sample = "umrnble-0123456789abcdef00112233"
-        val bytes = UmrnBleMeshManager.decodeBeaconTag(sample)!!
+        val bytes = UmrnBleCodec.decodeBeaconTag(sample)!!
         assertEquals(12, bytes.size)
         assertArrayEquals(
             byteArrayOf(
@@ -20,7 +20,7 @@ class UmrnBleTagTest {
             ),
             bytes
         )
-        assertEquals(sample, UmrnBleMeshManager.encodeBeaconTag(bytes))
-        assertNull(UmrnBleMeshManager.decodeBeaconTag("invalid-short-tag"))
+        assertEquals(sample, UmrnBleCodec.encodeBeaconTag(bytes))
+        assertNull(UmrnBleCodec.decodeBeaconTag("invalid-short-tag"))
     }
 }

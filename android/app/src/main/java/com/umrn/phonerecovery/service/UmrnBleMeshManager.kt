@@ -32,6 +32,30 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
+ * Pure Kotlin BLE beacon codec (safe to execute in JVM unit tests with zero Android dependencies).
+ */
+object UmrnBleCodec {
+    fun decodeBeaconTag(bleBeaconId: String): ByteArray? {
+        val hex = bleBeaconId.removePrefix("umrnble-").trim()
+        if (hex.length != 24) return null
+        return runCatching {
+            ByteArray(12) { idx ->
+                hex.substring(idx * 2, idx * 2 + 2).toInt(16).toByte()
+            }
+        }.getOrNull()
+    }
+
+    fun encodeBeaconTag(bytes: ByteArray): String {
+        return "umrnble-" + bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    fun sha256Hex(input: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+}
+
+/**
  * Privacy-preserving BLE Offline Crowd Discovery Network:
  * - Broadcasts this phone's compact 12-byte HMAC tag under service UUID 0xFE9A so nearby
  *   Mobile Recovery helper phones can detect it even when this phone has NO Mobile Data/Wi-Fi.
@@ -42,6 +66,9 @@ class UmrnBleMeshManager(private val context: Context) {
 
     private val seenCooldownMs = 120_000L
     private val lastReportedByEid = ConcurrentHashMap<String, Long>()
+    private val serviceUuid: ParcelUuid by lazy {
+        ParcelUuid.fromString("0000FE9A-0000-1000-8000-00805F9B34FB")
+    }
 
     @Volatile
     private var advertisingActive = false
@@ -102,7 +129,7 @@ class UmrnBleMeshManager(private val context: Context) {
     fun startAdvertising(bleBeaconId: String?) {
         if (bleBeaconId.isNullOrBlank()) return
         if (advertisingActive && activeBeaconId == bleBeaconId) return
-        val tagBytes = decodeBeaconTag(bleBeaconId) ?: return
+        val tagBytes = UmrnBleCodec.decodeBeaconTag(bleBeaconId) ?: return
         val adapter = bluetoothAdapter() ?: return
         if (!adapter.isEnabled || !hasAdvertisePermission()) return
 
@@ -115,7 +142,7 @@ class UmrnBleMeshManager(private val context: Context) {
 
             val settings = AdvertiseSettings.Builder()
                 .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
-                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM)
+                .setTxPowerLevel(AdvertiseSettings.TX_POWER_MEDIUM)
                 .setConnectable(false)
                 .setTimeout(0)
                 .build()
@@ -123,7 +150,7 @@ class UmrnBleMeshManager(private val context: Context) {
             val data = AdvertiseData.Builder()
                 .setIncludeDeviceName(false)
                 .setIncludeTxPowerLevel(false)
-                .addServiceData(SERVICE_UUID, tagBytes)
+                .addServiceData(serviceUuid, tagBytes)
                 .build()
 
             advertiserRef = advertiser
@@ -158,9 +185,9 @@ class UmrnBleMeshManager(private val context: Context) {
         val scanCallback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult?) {
                 val record = result?.scanRecord ?: return
-                val dataBytes = record.getServiceData(SERVICE_UUID) ?: return
+                val dataBytes = record.getServiceData(serviceUuid) ?: return
                 if (dataBytes.size != 12) return
-                val scannedEid = encodeBeaconTag(dataBytes)
+                val scannedEid = UmrnBleCodec.encodeBeaconTag(dataBytes)
                 if (!ownBeaconId.isNullOrBlank() && scannedEid == ownBeaconId) return
                 if (!seenInWindow.add(scannedEid)) return
 
@@ -180,7 +207,7 @@ class UmrnBleMeshManager(private val context: Context) {
         }
 
         val filter = ScanFilter.Builder()
-            .setServiceData(SERVICE_UUID, ByteArray(0), ByteArray(0))
+            .setServiceData(serviceUuid, ByteArray(0))
             .build()
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
@@ -228,7 +255,7 @@ class UmrnBleMeshManager(private val context: Context) {
         val reporterSeed = app.sessionStore.getEnrolledDeviceId()
             ?: Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
             ?: "android-helper"
-        val reporterPseudonym = "helper-${sha256Hex(reporterSeed).take(16)}"
+        val reporterPseudonym = "helper-${UmrnBleCodec.sha256Hex(reporterSeed).take(16)}"
 
         val payloadJson = JSONObject().apply {
             put("eid", scannedEid)
@@ -241,7 +268,7 @@ class UmrnBleMeshManager(private val context: Context) {
             payloadJson.toByteArray(Charsets.UTF_8),
             Base64.NO_WRAP
         )
-        val mac = sha256Hex("$scannedEid:$nonce:${loc.latitude}:${loc.longitude}:$observedAt")
+        val mac = UmrnBleCodec.sha256Hex("$scannedEid:$nonce:${loc.latitude}:${loc.longitude}:$observedAt")
 
         runCatching {
             app.apiService.submitOfflineDiscoveryReport(
@@ -256,30 +283,6 @@ class UmrnBleMeshManager(private val context: Context) {
                     observedAt = observedAt
                 )
             )
-        }
-    }
-
-    companion object {
-        private val SERVICE_UUID: ParcelUuid =
-            ParcelUuid.fromString("0000FE9A-0000-1000-8000-00805F9B34FB")
-
-        fun decodeBeaconTag(bleBeaconId: String): ByteArray? {
-            val hex = bleBeaconId.removePrefix("umrnble-").trim()
-            if (hex.length != 24) return null
-            return runCatching {
-                ByteArray(12) { idx ->
-                    hex.substring(idx * 2, idx * 2 + 2).toInt(16).toByte()
-                }
-            }.getOrNull()
-        }
-
-        fun encodeBeaconTag(bytes: ByteArray): String {
-            return "umrnble-" + bytes.joinToString("") { "%02x".format(it) }
-        }
-
-        private fun sha256Hex(input: String): String {
-            val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-            return digest.joinToString("") { "%02x".format(it) }
         }
     }
 }
