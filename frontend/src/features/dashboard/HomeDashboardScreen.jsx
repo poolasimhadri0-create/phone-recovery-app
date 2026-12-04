@@ -29,8 +29,10 @@ import {
   ErrorState,
   NotificationCard,
   PrimaryButton,
+  ScrollReveal,
   SecondaryButton,
   StatusBadge,
+  triggerTouchRipple,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
 import { getLocallyEnrolledDeviceIds } from '../../core/crypto/deviceCrypto';
@@ -338,6 +340,7 @@ export function HomeDashboardScreen() {
         ) : (
           <>
             {/* 4-Up Telemetry Bento Grid */}
+            <ScrollReveal delayMs={40}>
             <section className="umrn-dash-kpis" aria-label="Device status metrics">
               <div className="umrn-dash-kpi">
                 <div className="umrn-dash-kpi__icon" style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
@@ -377,8 +380,10 @@ export function HomeDashboardScreen() {
                 <div className="umrn-dash-kpi__label">Last GPS Signal</div>
               </div>
             </section>
+            </ScrollReveal>
 
             {/* Quick Track Protected Phones */}
+            <ScrollReveal delayMs={90}>
             <section className="umrn-stack-sm" aria-label="Your Protected Phones">
               <div className="umrn-section-header" style={{ marginBottom: 0 }}>
                 <h2 className="umrn-section-title">Your Protected Phones</h2>
@@ -398,7 +403,11 @@ export function HomeDashboardScreen() {
               ) : (
                 <div className="umrn-stack-sm">
                   {devices.slice(0, 4).map((device) => (
-                    <div key={device.deviceId} className="umrn-dash-device-row">
+                    <div
+                      key={device.deviceId}
+                      className="umrn-dash-device-row"
+                      onPointerDown={triggerTouchRipple}
+                    >
                       <div className="umrn-row" style={{ gap: 12, flex: '1 1 200px' }}>
                         <div className="umrn-device-card__icon" aria-hidden="true">
                           <Smartphone size={20} />
@@ -445,8 +454,10 @@ export function HomeDashboardScreen() {
                 </div>
               )}
             </section>
+            </ScrollReveal>
 
             {/* Switch-Off & Anti-Theft Shield */}
+            <ScrollReveal delayMs={140}>
             <section className="umrn-dash-shield umrn-stack-sm" aria-label="Switch-Off & Anti-Theft Protection">
               <div className="umrn-row-between umrn-wrap">
                 <div className="umrn-row" style={{ gap: 8 }}>
@@ -521,9 +532,11 @@ export function HomeDashboardScreen() {
                 </div>
               )}
             </section>
+            </ScrollReveal>
 
             {/* Offline SMS Locate Card (Works when Data, Wi-Fi & Bluetooth are OFF) */}
             {devices.length > 0 && (
+              <ScrollReveal delayMs={180}>
               <section className="umrn-card umrn-stack-sm" aria-label="Offline SMS Locate Setup">
                 <div className="umrn-row-between umrn-wrap" style={{ gap: 8 }}>
                   <div className="umrn-row" style={{ gap: 8 }}>
@@ -642,9 +655,11 @@ export function HomeDashboardScreen() {
                   )}
                 </form>
               </section>
+              </ScrollReveal>
             )}
 
             {/* Compact Emergency UMRN Recovery Code Vault */}
+            <ScrollReveal delayMs={210}>
             <section className="umrn-dash-vault umrn-stack-sm" aria-label="Emergency Recovery Code">
               <div className="umrn-row-between umrn-wrap" style={{ gap: 8 }}>
                 <div className="umrn-row" style={{ gap: 8 }}>
@@ -766,11 +781,14 @@ export function HomeDashboardScreen() {
                 </div>
               )}
             </section>
+            </ScrollReveal>
 
             {/* AI Assistant Shortcut */}
+            <ScrollReveal delayMs={240}>
             <section
-              className="umrn-card umrn-row-between"
+              className="umrn-card umrn-touch-card umrn-row-between"
               style={{ cursor: 'pointer', padding: '14px 18px' }}
+              onPointerDown={triggerTouchRipple}
               onClick={() => navigate('/assistant')}
               role="button"
               tabIndex={0}
@@ -800,8 +818,10 @@ export function HomeDashboardScreen() {
               </div>
               <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
             </section>
+            </ScrollReveal>
 
             {/* Security Alerts & Recent Activity */}
+            <ScrollReveal delayMs={270}>
             <section>
               <div className="umrn-section-header">
                 <h2 className="umrn-section-title">Security Alerts &amp; Activity</h2>
@@ -824,6 +844,7 @@ export function HomeDashboardScreen() {
                 </div>
               )}
             </section>
+            </ScrollReveal>
           </>
         )}
       </div>

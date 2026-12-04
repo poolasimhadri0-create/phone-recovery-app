@@ -1,5 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { Bot, Home, MapPinned, Smartphone, UserCircle } from 'lucide-react';
+import { triggerTouchRipple } from './touchRipple';
 import './components.css';
 
 const NAV_ITEMS = [
@@ -18,6 +19,7 @@ export function BottomNavigation() {
           <NavLink
             key={to}
             to={to}
+            onPointerDown={triggerTouchRipple}
             className={({ isActive }) =>
               `umrn-bottom-nav__item ${isActive ? 'umrn-bottom-nav__item--active' : ''}`
             }

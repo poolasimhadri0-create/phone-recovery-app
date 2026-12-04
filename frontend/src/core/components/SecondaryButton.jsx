@@ -1,9 +1,11 @@
 import { Loader2 } from 'lucide-react';
+import { triggerTouchRipple } from './touchRipple';
 import './components.css';
 
 export function SecondaryButton({
   children,
   onClick,
+  onPointerDown,
   type = 'button',
   disabled = false,
   loading = false,
@@ -23,6 +25,10 @@ export function SecondaryButton({
     <button
       type={type}
       onClick={onClick}
+      onPointerDown={(e) => {
+        triggerTouchRipple(e);
+        if (onPointerDown) onPointerDown(e);
+      }}
       disabled={disabled || loading}
       aria-label={ariaLabel}
       aria-busy={loading || undefined}

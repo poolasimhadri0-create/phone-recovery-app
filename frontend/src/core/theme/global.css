@@ -38,6 +38,14 @@ textarea {
 
 button {
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+a,
+[role='button'] {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 :focus-visible {
@@ -116,8 +124,100 @@ button {
   }
 }
 
+@keyframes umrn-ripple-wave {
+  0% {
+    transform: scale(0);
+    opacity: 0.38;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+@keyframes umrn-radar-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes umrn-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes umrn-float-subtle {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
 .animate-fade-up {
-  animation: umrn-fade-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: umrn-fade-up 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.umrn-page-transition {
+  animation: umrn-page-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.umrn-scroll-reveal {
+  opacity: 0;
+  transform: translateY(18px) scale(0.985);
+  transition:
+    opacity 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
+    transform 460ms cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+
+.umrn-scroll-reveal--visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.umrn-touch-card {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms ease,
+    border-color 200ms ease,
+    background-color 200ms ease;
+}
+
+.umrn-touch-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.umrn-touch-card:active {
+  transform: scale(0.978);
+}
+
+.umrn-ripple-host {
+  position: relative;
+  overflow: hidden;
+}
+
+.umrn-ripple-ink {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.48) 0%, rgba(15, 82, 186, 0.22) 70%, transparent 100%);
+  transform: scale(0);
+  animation: umrn-ripple-wave 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .spin {
@@ -417,6 +517,21 @@ button {
   display: grid;
   place-items: center;
   flex-shrink: 0;
+  overflow: hidden;
+  animation: umrn-float-subtle 3.6s ease-in-out infinite;
+}
+
+.umrn-dash-radar::before {
+  content: '';
+  position: absolute;
+  inset: -40%;
+  background: conic-gradient(from 0deg, rgba(56, 189, 248, 0.45), transparent 65deg);
+  animation: umrn-radar-sweep 3.2s linear infinite;
+}
+
+.umrn-dash-radar > svg {
+  position: relative;
+  z-index: 1;
 }
 
 .umrn-dash-radar::after {
@@ -449,12 +564,20 @@ button {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: transform var(--transition-fast), border-color var(--transition-fast);
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 200ms ease;
 }
 
 .umrn-dash-kpi:hover {
-  transform: translateY(-2px);
-  border-color: var(--border-strong);
+  transform: translateY(-3px);
+  border-color: var(--color-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.umrn-dash-kpi:active {
+  transform: scale(0.97);
 }
 
 .umrn-dash-kpi__icon {
@@ -479,6 +602,8 @@ button {
 }
 
 .umrn-dash-device-row {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -489,12 +614,20 @@ button {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-xs);
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  transition:
+    transform 190ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    box-shadow 200ms ease;
 }
 
 .umrn-dash-device-row:hover {
+  transform: translateY(-2px);
   border-color: var(--color-primary);
   box-shadow: var(--shadow-sm);
+}
+
+.umrn-dash-device-row:active {
+  transform: scale(0.985);
 }
 
 .umrn-dash-vault {
@@ -521,4 +654,17 @@ button {
   background: var(--bg-surface-subtle);
   border: 1px solid var(--border-subtle);
   font-size: 0.8rem;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms ease,
+    background-color 180ms ease;
+}
+
+.umrn-shield-chip:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
+}
+
+.umrn-shield-chip:active {
+  transform: scale(0.98);
 }

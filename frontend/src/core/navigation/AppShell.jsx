@@ -37,6 +37,7 @@ export function GuestOnlyRoute({ children }) {
 }
 
 export function AppShell({ title = 'Mobile Recovery', subtitle, showBack = false, rightAction, children }) {
+  const location = useLocation();
   const ownedIdsCacheRef = useRef(null);
 
   useEffect(() => {
@@ -158,7 +159,11 @@ export function AppShell({ title = 'Mobile Recovery', subtitle, showBack = false
   return (
     <div className="umrn-shell">
       <AppHeader title={title} subtitle={subtitle} showBack={showBack} rightAction={rightAction} />
-      <main className="umrn-main">{children}</main>
+      <main className="umrn-main">
+        <div key={location.pathname} className="umrn-page-transition">
+          {children}
+        </div>
+      </main>
       <BottomNavigation />
     </div>
   );

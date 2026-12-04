@@ -4,6 +4,8 @@
 
 /* Buttons */
 .umrn-btn {
+  position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -18,13 +20,17 @@
   transition:
     background-color var(--transition-fast),
     border-color var(--transition-fast),
-    transform var(--transition-fast),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow var(--transition-fast),
     opacity var(--transition-fast);
 }
 
+.umrn-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
 .umrn-btn:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.96);
 }
 
 .umrn-btn:disabled {
@@ -496,6 +502,8 @@
 }
 
 .umrn-bottom-nav__item {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -506,12 +514,27 @@
   color: var(--text-muted);
   font-size: 0.6875rem;
   font-weight: 600;
-  transition: color var(--transition-fast), background-color var(--transition-fast);
+  transition:
+    color var(--transition-fast),
+    background-color var(--transition-fast),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.umrn-bottom-nav__item:active {
+  transform: scale(0.92);
+}
+
+.umrn-bottom-nav__item svg {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .umrn-bottom-nav__item--active {
   color: var(--color-primary);
   background: var(--color-primary-soft);
+}
+
+.umrn-bottom-nav__item--active svg {
+  transform: translateY(-1px) scale(1.08);
 }
 
 /* Map Container */

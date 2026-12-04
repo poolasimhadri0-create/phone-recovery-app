@@ -7,6 +7,8 @@ import {
   ErrorState,
   LocationCard,
   OTPInput,
+  PrimaryButton,
+  ScrollReveal,
 } from '../core/components';
 import { LOCATION_FRESHNESS } from '../data/models/umrnModels';
 
@@ -94,5 +96,17 @@ describe('Reusable UI Components', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Confirm/i }));
     expect(onConfirm).toHaveBeenCalled();
+  });
+
+  it('renders ScrollReveal and spawns tactile touch ripple on PrimaryButton press', () => {
+    render(
+      <ScrollReveal delayMs={80}>
+        <PrimaryButton>Scan Now</PrimaryButton>
+      </ScrollReveal>
+    );
+    const btn = screen.getByRole('button', { name: /Scan Now/i });
+    expect(btn).toBeInTheDocument();
+    fireEvent.pointerDown(btn, { clientX: 20, clientY: 16 });
+    expect(btn.querySelector('.umrn-ripple-ink')).not.toBeNull();
   });
 });
