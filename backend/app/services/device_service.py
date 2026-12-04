@@ -22,6 +22,7 @@ from app.schemas.device import (
     DeviceSmsLocateConfigRequest,
     LocationSnapshotResponse,
 )
+from app.services.geocoding_service import get_cached_address
 from app.services.notification_service import NotificationService
 
 
@@ -55,6 +56,7 @@ def serialize_location_snapshot(device: Device, loc) -> Optional[LocationSnapsho
         device_timestamp=ensure_utc(loc.device_timestamp),
         server_received_at=ensure_utc(loc.server_received_at),
         source=loc.source,
+        address_label=get_cached_address(loc.latitude, loc.longitude),
         provenance_trust=loc.provenance_trust,
         signature_verified=loc.signature_verified,
         freshness=freshness,

@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-import httpx
 from sqlalchemy.orm import Session
 
 from app.core.security import ensure_utc, generate_uuid, utc_now
@@ -11,9 +10,9 @@ from app.repositories.security_repository import SecurityRepository
 from app.schemas.assistant_security import AssistantChatRequest, AssistantChatResponse
 from app.services.device_service import DeviceService, compute_location_freshness, is_device_online
 from app.services.discovery_service import DiscoveryService
+from app.services.geocoding_service import reverse_geocode_address
 from app.services.locate_hub import locate_hub
 
-_GEOCODE_CACHE: dict[tuple[float, float], str] = {}
 _IST_TZ = timezone(timedelta(hours=5, minutes=30), name="IST")
 
 
@@ -35,38 +34,6 @@ def _format_human_timing(dt: Optional[datetime]) -> tuple[Optional[str], Optiona
         rel = f"{days} day{'s' if days != 1 else ''} ago"
     ist_str = utc_dt.astimezone(_IST_TZ).strftime("%d %b %Y, %I:%M %p IST")
     return rel, ist_str
-
-
-async def reverse_geocode_address(lat: float, lng: float) -> Optional[str]:
-    key = (round(lat, 4), round(lng, 4))
-    if key in _GEOCODE_CACHE:
-        return _GEOCODE_CACHE[key]
-    try:
-        async with httpx.AsyncClient(timeout=2.5) as client:
-            resp = await client.get(
-                "https://nominatim.openstreetmap.org/reverse",
-                params={"format": "jsonv2", "lat": f"{lat:.6f}", "lon": f"{lng:.6f}", "zoom": 17},
-                headers={"User-Agent": "MobileRecoveryUMRN/1.0"},
-            )
-            if resp.status_code != 200:
-                return None
-            data = resp.json()
-            addr = data.get("address") or {}
-            parts = [
-                addr.get("road") or addr.get("neighbourhood") or addr.get("suburb"),
-                addr.get("suburb") or addr.get("city_district") or addr.get("town"),
-                addr.get("city") or addr.get("state_district") or addr.get("state"),
-            ]
-            clean = ", ".join(dict.fromkeys(p.strip() for p in parts if p and p.strip()))
-            label = clean or data.get("display_name")
-            if label:
-                label = label[:220]
-                if len(_GEOCODE_CACHE) > 256:
-                    _GEOCODE_CACHE.clear()
-                _GEOCODE_CACHE[key] = label
-            return label
-    except Exception:
-        return None
 
 
 class AssistantService:

@@ -79,8 +79,8 @@ export async function requestLocationPermissionExplicit() {
   try {
     const position = await getPositionOnce({
       enableHighAccuracy: true,
-      timeout: 6000,
-      maximumAge: 60000,
+      timeout: 10000,
+      maximumAge: 0,
     });
     return {
       state: PERMISSION_STATE.GRANTED,

@@ -498,6 +498,11 @@ export function HomeDashboardScreen() {
                             )}
                           </div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                            {device.lastLocation?.addressLabel && (
+                              <div style={{ color: 'var(--text-secondary)', fontWeight: 600, marginBottom: 2 }}>
+                                📍 {device.lastLocation.addressLabel}
+                              </div>
+                            )}
                             {device.lastLocation?.timestamp
                               ? `GPS ${formatRelativeTime(device.lastLocation.timestamp)}`
                               : `Last seen ${formatRelativeTime(device.lastSeen)}`}

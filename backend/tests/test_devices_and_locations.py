@@ -326,3 +326,52 @@ def test_location_ingestion_validation_replay_freshness_and_lost_mode(client, db
     )
     assert sms_clear.status_code == 200
     assert sms_clear.json()["offline_sms_contact_phone"] is None
+
+
+def test_exact_poi_address_label_on_last_location_devices_and_locate_request(client, monkeypatch):
+    from app.api.v1.endpoints import devices as dev_ep
+    from app.api.v1.endpoints import locations as loc_ep
+    from app.api.v1.endpoints import recovery as rec_ep
+
+    async def fake_poi_geocode(lat: float, lng: float):
+        return "Tanish PG for Gents, 100 Feet Road, Madhapur, Hyderabad"
+
+    monkeypatch.setattr(dev_ep, "reverse_geocode_address", fake_poi_geocode)
+    monkeypatch.setattr(loc_ep, "reverse_geocode_address", fake_poi_geocode)
+    monkeypatch.setattr(rec_ep, "reverse_geocode_address", fake_poi_geocode)
+
+    token = _register_user(client, "firebase-token-user-a")
+    _, pub_pem = generate_ed25519_pem_pair()
+    dev = client.post(
+        "/api/v1/devices/enroll",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"device_name": "OPPO F29", "public_key": pub_pem},
+    ).json()
+    device_id = dev["device_id"]
+
+    ing = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "latitude": 17.4486,
+            "longitude": 78.3908,
+            "accuracy": 8.0,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "source": "Fused GPS",
+            "nonce": "nonce-poi-pg-01",
+        },
+    )
+    assert ing.status_code == 201
+    assert ing.json()["address_label"] == "Tanish PG for Gents, 100 Feet Road, Madhapur, Hyderabad"
+
+    last = client.get(f"/api/v1/devices/{device_id}/last-location", headers={"Authorization": f"Bearer {token}"})
+    assert last.status_code == 200
+    assert last.json()["address_label"] == "Tanish PG for Gents, 100 Feet Road, Madhapur, Hyderabad"
+
+    listed = client.get("/api/v1/devices", headers={"Authorization": f"Bearer {token}"})
+    assert listed.status_code == 200
+    assert listed.json()["devices"][0]["last_location"]["address_label"] == "Tanish PG for Gents, 100 Feet Road, Madhapur, Hyderabad"
+
+    locate = client.post(f"/api/v1/devices/{device_id}/locate-request", headers={"Authorization": f"Bearer {token}"})
+    assert locate.status_code == 200
+    assert locate.json()["last_location"]["address_label"] == "Tanish PG for Gents, 100 Feet Road, Madhapur, Hyderabad"

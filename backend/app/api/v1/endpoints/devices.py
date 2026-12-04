@@ -18,6 +18,7 @@ from app.schemas.device import (
     DeviceSmsLocateConfigRequest,
 )
 from app.services.device_service import DeviceService
+from app.services.geocoding_service import reverse_geocode_address
 from app.services.locate_hub import locate_hub
 
 router = APIRouter(prefix="/devices", tags=["Devices"])
@@ -33,21 +34,35 @@ def enroll_device(
 
 
 @router.get("", response_model=DeviceListResponse)
-def list_devices(
+async def list_devices(
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ):
     devices = DeviceService(db).list_owned_devices(auth.user.id)
+    missing = [d.last_location for d in devices if d.last_location and not d.last_location.address_label]
+    if missing:
+        resolved = await asyncio.gather(
+            *(reverse_geocode_address(loc.latitude, loc.longitude) for loc in missing),
+            return_exceptions=True,
+        )
+        for loc, label in zip(missing, resolved):
+            if isinstance(label, str) and label:
+                loc.address_label = label
     return DeviceListResponse(devices=devices, total=len(devices))
 
 
 @router.get("/{device_id}", response_model=DeviceResponse)
-def get_device(
+async def get_device(
     device_id: str,
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ):
-    return DeviceService(db).get_owned_device(owner_id=auth.user.id, device_id=device_id)
+    dev = DeviceService(db).get_owned_device(owner_id=auth.user.id, device_id=device_id)
+    if dev.last_location and not dev.last_location.address_label:
+        dev.last_location.address_label = await reverse_geocode_address(
+            dev.last_location.latitude, dev.last_location.longitude
+        )
+    return dev
 
 
 @router.delete("/{device_id}", status_code=status.HTTP_204_NO_CONTENT)

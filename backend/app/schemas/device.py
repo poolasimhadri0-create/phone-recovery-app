@@ -83,6 +83,7 @@ class LocationSnapshotResponse(BaseModel):
     device_timestamp: datetime
     server_received_at: datetime
     source: str
+    address_label: Optional[str] = None
     provenance_trust: str
     signature_verified: bool
     freshness: Literal["LIVE", "RECENT", "STALE"]
