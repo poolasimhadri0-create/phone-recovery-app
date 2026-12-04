@@ -26,6 +26,16 @@ export function ProtectedRoute({ children }) {
   return children || <Outlet />;
 }
 
+export function GuestOnlyRoute({ children }) {
+  const { isAuthenticated } = useAuth();
+
+  if (isAuthenticated) {
+    return <Navigate to="/home" replace />;
+  }
+
+  return children || <Outlet />;
+}
+
 export function AppShell({ title = 'Mobile Recovery', subtitle, showBack = false, rightAction, children }) {
   const ownedIdsCacheRef = useRef(null);
 

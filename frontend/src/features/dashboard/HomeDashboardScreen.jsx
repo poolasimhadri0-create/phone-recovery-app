@@ -2,13 +2,18 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Activity,
+  BatteryCharging,
   Bot,
   Check,
   ChevronRight,
   Copy,
+  Crosshair,
   KeyRound,
+  Lock,
   MapPin,
   Plus,
+  Power,
+  Radar,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -50,6 +55,7 @@ export function HomeDashboardScreen() {
   const [copiedKey, setCopiedKey] = useState('');
   const [monitorBusy, setMonitorBusy] = useState(false);
   const [monitorNotice, setMonitorNotice] = useState('');
+  const [showPowerOffGuide, setShowPowerOffGuide] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -130,279 +136,459 @@ export function HomeDashboardScreen() {
     }
   };
 
+  const handleAutoProtectThisPhone = async () => {
+    setMonitorBusy(true);
+    setMonitorNotice('');
+    try {
+      const res = await requestLocationPermissionExplicit();
+      if (res.state !== PERMISSION_STATE.GRANTED) {
+        setMonitorNotice(res.message || 'Allow Location to start automatic 24/7 monitoring on this phone.');
+        return;
+      }
+      const { device } = await getDeviceRepository().autoMonitorCurrentDevice({ locationRes: res });
+      setMonitorNotice(`Live tracking active for ${device.deviceName}.`);
+      await loadDashboard();
+    } catch (err) {
+      setMonitorNotice(err?.message || 'Could not start automatic phone monitoring.');
+    } finally {
+      setMonitorBusy(false);
+    }
+  };
+
+  const localIds = getLocallyEnrolledDeviceIds();
+  const isCurrentPhoneLinked = devices.some((d) => localIds.includes(d.deviceId));
   const onlineCount = devices.filter((d) => d.online).length;
   const offlineCount = devices.length - onlineCount;
   const lostModeCount = devices.filter((d) => d.lostModeEnabled).length;
   const latestLocationDevice = devices.find((d) => d.lastLocation?.timestamp) || devices[0];
-
   const primaryActionDevice = devices.find((d) => d.lostModeEnabled) || devices[0];
+
+  const heroTitle =
+    lostModeCount > 0
+      ? `${lostModeCount} Device in Lost Mode`
+      : onlineCount > 0
+        ? `${onlineCount} Phone Live & Trackable`
+        : devices.length > 0
+          ? 'Recovery Radar Ready'
+          : 'Protect Your First Phone';
 
   return (
     <AppShell
       title="Mobile Recovery"
-      subtitle="Global Smartphone Protection"
+      subtitle="Live Protection & Recovery Command"
       rightAction={
         <SecondaryButton size="sm" icon={Plus} onClick={() => navigate('/enroll')}>
-          Enroll
+          Add Phone
         </SecondaryButton>
       }
     >
-      <div className="umrn-stack-lg animate-fade-up">
-        {/* Emergency Recovery Code (Starting Card right after login) */}
-        <section
-          className="umrn-card umrn-stack-sm"
-          aria-label="Emergency Recovery Code"
-          style={{
-            border: '1px solid var(--color-primary)',
-            background: 'var(--bg-surface)',
-          }}
-        >
-          <div className="umrn-row-between umrn-wrap" style={{ gap: 8 }}>
-            <div className="umrn-row" style={{ gap: 8 }}>
-              <KeyRound size={18} style={{ color: 'var(--color-primary)' }} aria-hidden="true" />
-              <h2 className="umrn-section-title" style={{ margin: 0 }}>
-                Lost Phone Recovery Code
-              </h2>
-            </div>
-            <StatusBadge
-              label={
-                recoveryCodes.length > 0
-                  ? 'Save This ID'
-                  : unusedCodesCount > 0
-                    ? `${unusedCodesCount} Active`
-                    : 'Setup Required'
-              }
-              tone={recoveryCodes.length > 0 ? 'warning' : unusedCodesCount > 0 ? 'success' : 'info'}
-              showDot={false}
-            />
-          </div>
-
-          {recoveryCodes.length > 0 ? (
-            <>
-              <div
-                className="umrn-row-between umrn-wrap"
-                style={{
-                  gap: 10,
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--color-primary-soft)',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-primary)', textTransform: 'uppercase' }}>
-                    Permanent UMRN Code (Letters Only)
-                  </div>
-                  <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '0.05em' }}>
-                    {recoveryCodes[0]}
-                  </div>
-                </div>
-                <div className="umrn-row" style={{ gap: 8 }}>
-                  <SecondaryButton
-                    size="sm"
-                    icon={copiedKey === 'home-primary' ? Check : Copy}
-                    onClick={() => handleCopyCode(recoveryCodes[0], 'home-primary')}
-                  >
-                    {copiedKey === 'home-primary' ? 'Copied' : 'Copy'}
-                  </SecondaryButton>
-                  <SecondaryButton size="sm" icon={RefreshCw} loading={codesBusy} onClick={handleIssueCodes}>
-                    New Code
-                  </SecondaryButton>
-                </div>
+      <div className="umrn-stack-md animate-fade-up">
+        {/* Command Center Radar Hero */}
+        <section className="umrn-dash-hero umrn-stack-md" aria-label="Protection Command Center">
+          <div className="umrn-row-between umrn-wrap" style={{ gap: 14 }}>
+            <div className="umrn-stack-sm" style={{ flex: '1 1 220px' }}>
+              <div>
+                <span className="umrn-dash-hero__badge">
+                  <span
+                    className={
+                      lostModeCount > 0 || onlineCount === 0
+                        ? 'umrn-pulse-dot umrn-pulse-dot--warn'
+                        : 'umrn-pulse-dot'
+                    }
+                    aria-hidden="true"
+                  />
+                  {lostModeCount > 0
+                    ? 'Lost Mode Active'
+                    : onlineCount > 0
+                      ? '24/7 Live Shield Active'
+                      : 'Standby Protection'}
+                </span>
               </div>
-
-              <div className="umrn-row-between umrn-wrap" style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-                <span>Remember this letters-only UMRN code. You can reuse it anytime on another mobile to find your lost phone.</span>
-                {recoveryCodes.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllCodes((v) => !v)}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      padding: 0,
-                      color: 'var(--color-primary)',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {showAllCodes ? 'Hide backup codes' : `View all ${recoveryCodes.length} codes`}
-                  </button>
-                )}
-              </div>
-
-              {showAllCodes && (
-                <div className="umrn-grid-2">
-                  {recoveryCodes.map((code) => (
-                    <code
-                      key={code}
-                      className="mono"
-                      style={{
-                        padding: '6px 8px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-surface-subtle)',
-                        border: '1px solid var(--border-subtle)',
-                        fontWeight: 700,
-                        fontSize: '0.82rem',
-                        textAlign: 'center',
-                      }}
-                    >
-                      {code}
-                    </code>
-                  ))}
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="umrn-row-between umrn-wrap" style={{ gap: 10 }}>
-              <span style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                {codesBusy
-                  ? 'Generating your UMRN recovery code...'
-                  : unusedCodesCount > 0
-                    ? 'Your permanent 4-letter UMRN code is active. Generate a new one anytime if needed.'
-                    : 'Generate a 4-letter UMRN recovery code so you can sign in from another phone anytime.'}
-              </span>
-              <SecondaryButton size="sm" icon={KeyRound} loading={codesBusy} onClick={handleIssueCodes}>
-                {unusedCodesCount > 0 ? 'Generate New Code' : 'Generate Recovery Code'}
-              </SecondaryButton>
-            </div>
-          )}
-
-          {codesError && (
-            <div role="alert" style={{ fontSize: '0.82rem', color: 'var(--status-danger)' }}>
-              {codesError}
-            </div>
-          )}
-        </section>
-
-        {/* Welcome & Protection Hero */}
-        <section
-          className="umrn-card"
-          style={{
-            background: 'linear-gradient(135deg, var(--color-primary) 0%, #0b3c8d 100%)',
-            color: '#ffffff',
-            border: 'none',
-          }}
-        >
-          <div className="umrn-row-between umrn-wrap" style={{ marginBottom: 14 }}>
-            <div>
-              <div style={{ fontSize: '0.8rem', opacity: 0.85 }}>
-                Welcome back{user?.name ? `, ${user.name}` : ''}
-              </div>
-              <h1 style={{ margin: '4px 0 0', fontSize: '1.35rem', fontWeight: 800 }}>
-                {lostModeCount > 0
-                  ? `${lostModeCount} Device in Lost Mode`
-                  : devices.length > 0
-                    ? 'Account Protection Active'
-                    : 'Ready to Protect Your Devices'}
+              <h1 style={{ margin: '4px 0 0', fontSize: 'clamp(1.3rem, 3.6vw, 1.65rem)', fontWeight: 800, letterSpacing: '-0.02em' }}>
+                {heroTitle}
               </h1>
+              <p style={{ margin: 0, fontSize: '0.84rem', color: 'rgba(255,255,255,0.82)' }}>
+                {user?.phone ? `Account ${user.phone} • ` : ''}
+                {devices.length === 0
+                  ? 'Tap below to link this phone with GPS protection.'
+                  : `${devices.length} phone${devices.length === 1 ? '' : 's'} linked • ${onlineCount} online right now`}
+              </p>
             </div>
-            <StatusBadge
-              label={lostModeCount > 0 ? 'Recovery Alert' : 'Protected'}
-              tone={lostModeCount > 0 ? 'warning' : 'success'}
-            />
+
+            <div className="umrn-dash-radar" aria-hidden="true">
+              <Radar size={28} />
+            </div>
           </div>
 
           <div className="umrn-row umrn-wrap" style={{ gap: 10 }}>
             <PrimaryButton
-              icon={MapPin}
+              icon={Crosshair}
               onClick={() =>
                 navigate(primaryActionDevice ? `/recover?deviceId=${primaryActionDevice.deviceId}` : '/recover')
               }
-              style={{ background: '#ffffff', color: '#0f52ba' }}
+              style={{
+                background: '#ffffff',
+                color: '#0a3376',
+                boxShadow: '0 8px 20px rgba(0,0,0,0.22)',
+                flex: '1 1 170px',
+              }}
             >
               Locate My Phone
             </PrimaryButton>
-            {!devices.some((d) => getLocallyEnrolledDeviceIds().includes(d.deviceId)) && (
+
+            {!isCurrentPhoneLinked ? (
               <SecondaryButton
                 icon={Smartphone}
                 loading={monitorBusy}
-                onClick={async () => {
-                  setMonitorBusy(true);
-                  setMonitorNotice('');
-                  try {
-                    const res = await requestLocationPermissionExplicit();
-                    if (res.state !== PERMISSION_STATE.GRANTED) {
-                      setMonitorNotice(res.message || 'Allow Location to start automatic monitoring on this phone.');
-                      return;
-                    }
-                    const { device } = await getDeviceRepository().autoMonitorCurrentDevice({ locationRes: res });
-                    setMonitorNotice(`Monitoring active for ${device.deviceName} (Online & live GPS synced).`);
-                    await loadDashboard();
-                  } catch (err) {
-                    setMonitorNotice(err?.message || 'Could not start automatic phone monitoring.');
-                  } finally {
-                    setMonitorBusy(false);
-                  }
+                onClick={handleAutoProtectThisPhone}
+                style={{
+                  background: 'rgba(255,255,255,0.18)',
+                  color: '#ffffff',
+                  borderColor: 'rgba(255,255,255,0.38)',
+                  flex: '1 1 190px',
                 }}
-                style={{ background: 'rgba(255,255,255,0.2)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.45)' }}
               >
                 Turn On Location & Monitor
               </SecondaryButton>
+            ) : (
+              <SecondaryButton
+                icon={Bot}
+                onClick={() => navigate('/assistant')}
+                style={{
+                  background: 'rgba(255,255,255,0.14)',
+                  color: '#ffffff',
+                  borderColor: 'rgba(255,255,255,0.28)',
+                }}
+              >
+                AI Recovery Help
+              </SecondaryButton>
             )}
-            <SecondaryButton
-              icon={Bot}
-              onClick={() => navigate('/assistant')}
-              style={{ background: 'rgba(255,255,255,0.16)', color: '#ffffff', borderColor: 'rgba(255,255,255,0.28)' }}
-            >
-              Ask AI Assistant
-            </SecondaryButton>
           </div>
+
           {monitorNotice && (
-            <div style={{ marginTop: 10, fontSize: '0.82rem', color: '#ffffff', opacity: 0.95 }}>
+            <div
+              role="status"
+              style={{
+                padding: '8px 12px',
+                borderRadius: 'var(--radius-md)',
+                background: 'rgba(255,255,255,0.14)',
+                fontSize: '0.82rem',
+                color: '#ffffff',
+              }}
+            >
               {monitorNotice}
             </div>
           )}
         </section>
 
         {loading ? (
-          <CardListSkeleton count={2} />
+          <CardListSkeleton count={3} />
         ) : error ? (
           <ErrorState title="Dashboard unavailable" message={error} onRetry={loadDashboard} />
         ) : (
           <>
-            {/* Key Metrics Grid */}
-            <section className="umrn-grid-2" aria-label="Device status metrics">
-              <div className="umrn-card" style={{ padding: 16 }}>
-                <div className="umrn-row" style={{ color: 'var(--color-primary)', marginBottom: 6 }}>
+            {/* 4-Up Telemetry Bento Grid */}
+            <section className="umrn-dash-kpis" aria-label="Device status metrics">
+              <div className="umrn-dash-kpi">
+                <div className="umrn-dash-kpi__icon" style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
                   <Smartphone size={18} />
-                  <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Registered Devices</span>
                 </div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 800 }}>{devices.length}</div>
+                <div className="umrn-dash-kpi__val">{devices.length}</div>
+                <div className="umrn-dash-kpi__label">Enrolled Phones</div>
               </div>
 
-              <div className="umrn-card" style={{ padding: 16 }}>
-                <div className="umrn-row" style={{ color: 'var(--status-success)', marginBottom: 6 }}>
+              <div className="umrn-dash-kpi">
+                <div className="umrn-dash-kpi__icon" style={{ background: 'var(--status-success-bg)', color: 'var(--status-success)' }}>
                   <Wifi size={18} />
-                  <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Online Devices</span>
                 </div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 800 }}>{onlineCount}</div>
+                <div className="umrn-dash-kpi__val" style={{ color: 'var(--status-success)' }}>
+                  {onlineCount}
+                </div>
+                <div className="umrn-dash-kpi__label">Online Now</div>
               </div>
 
-              <div className="umrn-card" style={{ padding: 16 }}>
-                <div className="umrn-row" style={{ color: 'var(--text-muted)', marginBottom: 6 }}>
+              <div className="umrn-dash-kpi">
+                <div className="umrn-dash-kpi__icon" style={{ background: 'var(--status-warning-bg)', color: 'var(--status-warning)' }}>
                   <WifiOff size={18} />
-                  <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Offline Devices</span>
                 </div>
-                <div style={{ fontSize: '1.6rem', fontWeight: 800 }}>{offlineCount}</div>
+                <div className="umrn-dash-kpi__val">{offlineCount}</div>
+                <div className="umrn-dash-kpi__label">Offline</div>
               </div>
 
-              <div className="umrn-card" style={{ padding: 16 }}>
-                <div className="umrn-row" style={{ color: 'var(--status-info)', marginBottom: 6 }}>
+              <div className="umrn-dash-kpi">
+                <div className="umrn-dash-kpi__icon" style={{ background: 'var(--color-accent-soft)', color: 'var(--color-accent)' }}>
                   <Activity size={18} />
-                  <span style={{ fontSize: '0.8rem', fontWeight: 600 }}>Last Location Update</span>
                 </div>
-                <div style={{ fontSize: '1rem', fontWeight: 700 }}>
+                <div className="umrn-dash-kpi__val" style={{ fontSize: '1.05rem', paddingTop: 4 }}>
                   {latestLocationDevice?.lastLocation?.timestamp
                     ? formatRelativeTime(latestLocationDevice.lastLocation.timestamp)
-                    : 'No signal yet'}
+                    : 'No signal'}
+                </div>
+                <div className="umrn-dash-kpi__label">Last GPS Signal</div>
+              </div>
+            </section>
+
+            {/* Quick Track Protected Phones */}
+            <section className="umrn-stack-sm" aria-label="Your Protected Phones">
+              <div className="umrn-section-header" style={{ marginBottom: 0 }}>
+                <h2 className="umrn-section-title">Your Protected Phones</h2>
+                <SecondaryButton size="sm" onClick={() => navigate('/devices')}>
+                  Manage All
+                </SecondaryButton>
+              </div>
+
+              {devices.length === 0 ? (
+                <EmptyState
+                  icon={ShieldAlert}
+                  title="No smartphones enrolled yet"
+                  description="Tap Turn On Location & Monitor above or enroll a device so UMRN can track it anytime."
+                  actionLabel="Enroll Smartphone"
+                  onAction={() => navigate('/enroll')}
+                />
+              ) : (
+                <div className="umrn-stack-sm">
+                  {devices.slice(0, 4).map((device) => (
+                    <div key={device.deviceId} className="umrn-dash-device-row">
+                      <div className="umrn-row" style={{ gap: 12, flex: '1 1 200px' }}>
+                        <div className="umrn-device-card__icon" aria-hidden="true">
+                          <Smartphone size={20} />
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div className="umrn-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '0.95rem' }}>{device.deviceName}</strong>
+                            <StatusBadge
+                              label={device.online ? 'Online' : 'Offline'}
+                              tone={device.online ? 'online' : 'offline'}
+                            />
+                            {device.lostModeEnabled && (
+                              <StatusBadge label="Lost Mode" tone="lost_mode" showDot={false} />
+                            )}
+                          </div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                            {device.lastLocation?.timestamp
+                              ? `GPS ${formatRelativeTime(device.lastLocation.timestamp)}`
+                              : `Last seen ${formatRelativeTime(device.lastSeen)}`}
+                            {device.model && device.model.toLowerCase() !== device.deviceName.toLowerCase()
+                              ? ` • ${device.model}`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="umrn-row" style={{ gap: 8 }}>
+                        <SecondaryButton
+                          size="sm"
+                          icon={MapPin}
+                          onClick={() => navigate(`/recover?deviceId=${device.deviceId}`)}
+                        >
+                          Track
+                        </SecondaryButton>
+                        <SecondaryButton
+                          size="sm"
+                          onClick={() => navigate(`/devices/${device.deviceId}`)}
+                        >
+                          Details
+                        </SecondaryButton>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Switch-Off & Anti-Theft Shield */}
+            <section className="umrn-dash-shield umrn-stack-sm" aria-label="Switch-Off & Anti-Theft Protection">
+              <div className="umrn-row-between umrn-wrap">
+                <div className="umrn-row" style={{ gap: 8 }}>
+                  <Power size={18} style={{ color: 'var(--color-primary)' }} aria-hidden="true" />
+                  <h2 className="umrn-section-title">Switch-Off & Theft Shield</h2>
+                </div>
+                <StatusBadge label="APK Guard Ready" tone="success" showDot={false} />
+              </div>
+
+              <div className="umrn-grid-2">
+                <div className="umrn-shield-chip">
+                  <BatteryCharging size={16} style={{ color: 'var(--status-warning)', flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <div style={{ fontWeight: 700 }}>Low-Battery & Shutdown Ping</div>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                      Captures emergency last GPS at &lt;10% battery &amp; during power-off.
+                    </div>
+                  </div>
+                </div>
+
+                <div className="umrn-shield-chip">
+                  <Wifi size={16} style={{ color: 'var(--status-success)', flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <div style={{ fontWeight: 700 }}>Auto-Upload on Power On</div>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                      Restarts tracking automatically on reboot or whenever network/SIM reconnects.
+                    </div>
+                  </div>
                 </div>
               </div>
+
+              <div className="umrn-row-between umrn-wrap" style={{ gap: 8, paddingTop: 2 }}>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                  Stop thieves from turning off your locked phone without your PIN.
+                </span>
+                <SecondaryButton
+                  size="sm"
+                  icon={Lock}
+                  onClick={() => setShowPowerOffGuide((v) => !v)}
+                >
+                  {showPowerOffGuide ? 'Hide Phone Setting Tip' : 'Block Power-Off When Locked'}
+                </SecondaryButton>
+              </div>
+
+              {showPowerOffGuide && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--status-info-bg)',
+                    border: '1px solid var(--status-info-border)',
+                    color: 'var(--text-primary)',
+                    fontSize: '0.8rem',
+                  }}
+                >
+                  <strong>Recommended Phone Settings (OPPO / Android):</strong>
+                  <div style={{ marginTop: 4, color: 'var(--text-secondary)' }}>
+                    1. Open <strong>Settings → Password &amp; Security → System Security → Require password to power off</strong> (turn ON).
+                    <br />
+                    2. Enable Google <strong>Find My Device → Find your offline devices</strong> so powered-off Bluetooth network helps too.
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Compact Emergency UMRN Recovery Code Vault */}
+            <section className="umrn-dash-vault umrn-stack-sm" aria-label="Emergency Recovery Code">
+              <div className="umrn-row-between umrn-wrap" style={{ gap: 8 }}>
+                <div className="umrn-row" style={{ gap: 8 }}>
+                  <KeyRound size={18} style={{ color: 'var(--color-primary)' }} aria-hidden="true" />
+                  <div>
+                    <h2 className="umrn-section-title" style={{ margin: 0 }}>
+                      Lost Phone Recovery Code (UMRN)
+                    </h2>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                      Use this 4-letter code on any other mobile if your phone is lost
+                    </div>
+                  </div>
+                </div>
+                <StatusBadge
+                  label={
+                    recoveryCodes.length > 0
+                      ? 'Save This ID'
+                      : unusedCodesCount > 0
+                        ? `${unusedCodesCount} Active`
+                        : 'Setup Required'
+                  }
+                  tone={recoveryCodes.length > 0 ? 'warning' : unusedCodesCount > 0 ? 'success' : 'info'}
+                  showDot={false}
+                />
+              </div>
+
+              {recoveryCodes.length > 0 ? (
+                <>
+                  <div
+                    className="umrn-row-between umrn-wrap"
+                    style={{
+                      gap: 10,
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-primary)', textTransform: 'uppercase' }}>
+                        Permanent Letters-Only Code
+                      </div>
+                      <div className="mono" style={{ fontSize: '1.22rem', fontWeight: 800, letterSpacing: '0.06em' }}>
+                        {recoveryCodes[0]}
+                      </div>
+                    </div>
+                    <div className="umrn-row" style={{ gap: 8 }}>
+                      <SecondaryButton
+                        size="sm"
+                        icon={copiedKey === 'home-primary' ? Check : Copy}
+                        onClick={() => handleCopyCode(recoveryCodes[0], 'home-primary')}
+                      >
+                        {copiedKey === 'home-primary' ? 'Copied' : 'Copy'}
+                      </SecondaryButton>
+                      <SecondaryButton size="sm" icon={RefreshCw} loading={codesBusy} onClick={handleIssueCodes}>
+                        New Code
+                      </SecondaryButton>
+                    </div>
+                  </div>
+
+                  {recoveryCodes.length > 1 && (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowAllCodes((v) => !v)}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          padding: 0,
+                          color: 'var(--color-primary)',
+                          fontSize: '0.8rem',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {showAllCodes ? 'Hide backup codes' : `View all ${recoveryCodes.length} codes`}
+                      </button>
+                      {showAllCodes && (
+                        <div className="umrn-grid-2" style={{ marginTop: 8 }}>
+                          {recoveryCodes.map((code) => (
+                            <code
+                              key={code}
+                              className="mono"
+                              style={{
+                                padding: '6px 8px',
+                                borderRadius: 'var(--radius-sm)',
+                                background: 'var(--bg-surface)',
+                                border: '1px solid var(--border-subtle)',
+                                fontWeight: 700,
+                                fontSize: '0.82rem',
+                                textAlign: 'center',
+                              }}
+                            >
+                              {code}
+                            </code>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="umrn-row-between umrn-wrap" style={{ gap: 10 }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+                    {codesBusy
+                      ? 'Generating your UMRN recovery code...'
+                      : unusedCodesCount > 0
+                        ? 'Your permanent 4-letter UMRN code is active. Generate a new one anytime.'
+                        : 'Generate a 4-letter UMRN recovery code to sign in from another phone anytime.'}
+                  </span>
+                  <SecondaryButton size="sm" icon={KeyRound} loading={codesBusy} onClick={handleIssueCodes}>
+                    {unusedCodesCount > 0 ? 'Generate New Code' : 'Generate Recovery Code'}
+                  </SecondaryButton>
+                </div>
+              )}
+
+              {codesError && (
+                <div role="alert" style={{ fontSize: '0.82rem', color: 'var(--status-danger)' }}>
+                  {codesError}
+                </div>
+              )}
             </section>
 
             {/* AI Assistant Shortcut */}
             <section
               className="umrn-card umrn-row-between"
-              style={{ cursor: 'pointer' }}
+              style={{ cursor: 'pointer', padding: '14px 18px' }}
               onClick={() => navigate('/assistant')}
               role="button"
               tabIndex={0}
@@ -411,31 +597,32 @@ export function HomeDashboardScreen() {
               <div className="umrn-row" style={{ gap: 12 }}>
                 <div
                   style={{
-                    width: 44,
-                    height: 44,
+                    width: 42,
+                    height: 42,
                     borderRadius: 'var(--radius-md)',
                     background: 'var(--color-accent-soft)',
                     color: 'var(--color-accent)',
                     display: 'grid',
                     placeItems: 'center',
+                    flexShrink: 0,
                   }}
                 >
-                  <Bot size={22} />
+                  <Bot size={21} />
                 </div>
                 <div>
-                  <strong style={{ display: 'block', fontSize: '0.95rem' }}>AI Recovery Assistant</strong>
-                  <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-                    Get guided recovery steps if your phone is offline or SIM is removed
+                  <strong style={{ display: 'block', fontSize: '0.94rem' }}>AI Recovery Assistant</strong>
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    Step-by-step guidance if your phone is offline or SIM is removed
                   </span>
                 </div>
               </div>
-              <ChevronRight size={18} style={{ color: 'var(--text-muted)' }} />
+              <ChevronRight size={18} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
             </section>
 
             {/* Security Alerts & Recent Activity */}
             <section>
               <div className="umrn-section-header">
-                <h2 className="umrn-section-title">Security Alerts & Recent Activity</h2>
+                <h2 className="umrn-section-title">Security Alerts &amp; Activity</h2>
                 <SecondaryButton size="sm" onClick={() => navigate('/alerts')}>
                   View All
                 </SecondaryButton>
@@ -445,7 +632,7 @@ export function HomeDashboardScreen() {
                 <EmptyState
                   icon={ShieldCheck}
                   title="No security alerts"
-                  description="Recent device online/offline transitions, location syncs, and Lost Mode actions will appear here."
+                  description="Device online/offline updates, low-battery warnings, and Lost Mode actions appear here."
                 />
               ) : (
                 <div className="umrn-stack-sm">
@@ -455,16 +642,6 @@ export function HomeDashboardScreen() {
                 </div>
               )}
             </section>
-
-            {devices.length === 0 && (
-              <EmptyState
-                icon={ShieldAlert}
-                title="No smartphones enrolled yet"
-                description="Enroll your smartphone now so UMRN can help locate and lock it if it goes missing."
-                actionLabel="Enroll Smartphone"
-                onAction={() => navigate('/enroll')}
-              />
-            )}
           </>
         )}
       </div>

@@ -6,10 +6,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
@@ -45,12 +51,87 @@ class UmrnLiveMonitorService : Service() {
     @Volatile
     private var activeWebSocket: WebSocket? = null
     private val uploadInFlight = AtomicBoolean(false)
+    @Volatile
+    private var lastLowBatteryAlertPct: Int = 100
+    @Volatile
+    private var hadNetworkDrop: Boolean = false
+    private var powerReceiverRegistered = false
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
+    private val powerAndBatteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val app = application as? UmrnApplication ?: return
+            val action = intent?.action ?: return
+            when (action) {
+                Intent.ACTION_SHUTDOWN,
+                "android.intent.action.QUICKBOOT_POWEROFF",
+                "com.htc.intent.action.QUICKBOOT_POWEROFF" -> {
+                    triggerImmediateGpsUpload(app, "DEVICE_SHUTDOWN", preferFastLastKnown = true)
+                }
+                Intent.ACTION_BATTERY_LOW -> {
+                    if (lastLowBatteryAlertPct > 15) {
+                        lastLowBatteryAlertPct = 15
+                        triggerImmediateGpsUpload(app, "LOW_BATTERY_LAST_GASP", preferFastLastKnown = false)
+                    }
+                }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                    if (level >= 0) {
+                        val pct = (level * 100) / scale
+                        if (pct > 20) {
+                            lastLowBatteryAlertPct = 100
+                        } else if ((pct <= 10 && lastLowBatteryAlertPct > 10) || (pct <= 5 && lastLowBatteryAlertPct > 5)) {
+                            lastLowBatteryAlertPct = pct
+                            triggerImmediateGpsUpload(app, "LOW_BATTERY_${pct}PCT", preferFastLastKnown = pct <= 5)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        registerPowerAndNetworkGuards()
+    }
+
+    private fun registerPowerAndNetworkGuards() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SHUTDOWN)
+            addAction("android.intent.action.QUICKBOOT_POWEROFF")
+            addAction("com.htc.intent.action.QUICKBOOT_POWEROFF")
+            addAction(Intent.ACTION_BATTERY_LOW)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(this, powerAndBatteryReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+            powerReceiverRegistered = true
+        }
+
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                hadNetworkDrop = true
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                if (hasInternet && hadNetworkDrop) {
+                    hadNetworkDrop = false
+                    val app = application as? UmrnApplication ?: return
+                    triggerImmediateGpsUpload(app, "NETWORK_RECONNECT")
+                    runCatching { activeWebSocket?.close(1000, "Network changed") }
+                }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(cb)
+            networkCallback = cb
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -176,7 +257,11 @@ class UmrnLiveMonitorService : Service() {
         }
     }
 
-    private fun triggerImmediateGpsUpload(app: UmrnApplication, reason: String) {
+    private fun triggerImmediateGpsUpload(
+        app: UmrnApplication,
+        reason: String,
+        preferFastLastKnown: Boolean = false
+    ) {
         if (!uploadInFlight.compareAndSet(false, true)) return
         serviceScope.launch {
             try {
@@ -184,7 +269,8 @@ class UmrnLiveMonitorService : Service() {
                     context = applicationContext,
                     sessionStore = app.sessionStore,
                     apiService = app.apiService,
-                    reason = reason
+                    reason = reason,
+                    preferFastLastKnown = preferFastLastKnown
                 )
             } finally {
                 uploadInFlight.set(false)
@@ -193,6 +279,15 @@ class UmrnLiveMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        if (powerReceiverRegistered) {
+            runCatching { unregisterReceiver(powerAndBatteryReceiver) }
+            powerReceiverRegistered = false
+        }
+        networkCallback?.let { cb ->
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            runCatching { cm?.unregisterNetworkCallback(cb) }
+        }
+        networkCallback = null
         runCatching { activeWebSocket?.close(1000, "Service stopped") }
         activeWebSocket = null
         monitorLoopJob?.cancel()

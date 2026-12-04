@@ -174,6 +174,70 @@ describe('Navigation & Map States', () => {
       );
     } finally {
       spy.mockRestore();
+      tokenManager.clearSession();
     }
+  });
+
+  it('opens directly into redesigned Dashboard when authenticated or restored from Android bridge, until explicit logout', async () => {
+    const originalBridge = window.UmrnAndroidBridge;
+    window.UmrnAndroidBridge = {
+      getSavedSessionJson: () =>
+        JSON.stringify({
+          accessToken: 'native-saved-jwt',
+          refreshToken: 'native-refresh-jwt',
+          phone: '+919390691063',
+        }),
+      syncSession: vi.fn(),
+      clearSession: vi.fn(),
+    };
+
+    const devSpy = vi.spyOn(repositories, 'getDeviceRepository').mockReturnValue({
+      listDevices: vi.fn().mockResolvedValue([
+        {
+          deviceId: 'UMRN-DEV-OPPO1',
+          deviceName: 'OPPO CPH2705',
+          model: 'OPPO CPH2705',
+          online: true,
+          locationPermitted: true,
+          lastSeen: new Date().toISOString(),
+          lastLocation: {
+            latitude: 12.9716,
+            longitude: 77.5946,
+            timestamp: new Date().toISOString(),
+            freshness: LOCATION_FRESHNESS.LIVE,
+          },
+        },
+      ]),
+    });
+    const authSpy = vi.spyOn(repositories, 'getAuthRepository').mockReturnValue({
+      getRecoveryCodesStatus: vi.fn().mockResolvedValue({ unused_count: 1 }),
+    });
+    const secSpy = vi.spyOn(repositories, 'getSecurityRepository').mockReturnValue({
+      getSecurityEvents: vi.fn().mockResolvedValue([]),
+    });
+
+    try {
+      tokenManager.clearSession();
+      renderWithRouter('/login');
+
+      expect(await screen.findByText(/1 Phone Live & Trackable/i)).toBeInTheDocument();
+      expect(screen.getByText(/Switch-Off & Theft Shield/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/OPPO CPH2705/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.queryByRole('heading', { name: /Sign In to UMRN/i })).not.toBeInTheDocument();
+    } finally {
+      devSpy.mockRestore();
+      authSpy.mockRestore();
+      secSpy.mockRestore();
+      window.UmrnAndroidBridge = originalBridge;
+      tokenManager.clearSession();
+    }
+
+    renderWithRouter('/');
+    await waitFor(
+      () => {
+        expect(screen.getByRole('heading', { name: /Welcome to UMRN App/i })).toBeInTheDocument();
+      },
+      { timeout: 1500 }
+    );
   });
 });

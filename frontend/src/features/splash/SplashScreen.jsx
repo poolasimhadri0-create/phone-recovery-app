@@ -8,13 +8,13 @@ export function SplashScreen() {
   const { isAuthenticated } = useAuth();
 
   useEffect(() => {
+    if (isAuthenticated) {
+      navigate('/home', { replace: true });
+      return undefined;
+    }
     const timer = setTimeout(() => {
-      if (isAuthenticated) {
-        navigate('/home', { replace: true });
-      } else {
-        navigate('/welcome', { replace: true });
-      }
-    }, 950);
+      navigate('/welcome', { replace: true });
+    }, 650);
     return () => clearTimeout(timer);
   }, [isAuthenticated, navigate]);
 

@@ -131,6 +131,22 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun getSavedSessionJson(): String {
+            val app = application as UmrnApplication
+            val access = app.sessionStore.getAccessToken().orEmpty()
+            val refresh = app.sessionStore.getRefreshToken().orEmpty()
+            val phone = app.sessionStore.getPhoneE164().orEmpty()
+            val deviceId = app.sessionStore.getEnrolledDeviceId().orEmpty()
+            if (access.isBlank() && refresh.isBlank()) return "{}"
+            return org.json.JSONObject().apply {
+                put("accessToken", access)
+                put("refreshToken", refresh)
+                put("phone", phone)
+                put("enrolledDeviceId", deviceId)
+            }.toString()
+        }
+
+        @JavascriptInterface
         fun getPublicKeyPem(): String {
             return DeviceKeyManager.ensureKeyPairAndGetPublicPem()
         }

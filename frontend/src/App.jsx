@@ -1,5 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { ProtectedRoute } from './core/navigation/AppShell';
+import { GuestOnlyRoute, ProtectedRoute } from './core/navigation/AppShell';
 import { ThemeProvider } from './core/theme/ThemeContext';
 import { SecurityAlertsScreen } from './features/alerts/SecurityAlertsScreen';
 import { AiAssistantScreen } from './features/assistant/AiAssistantScreen';
@@ -23,11 +23,13 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<SplashScreen />} />
-      <Route path="/welcome" element={<WelcomeScreen />} />
-      <Route path="/onboarding" element={<OnboardingScreen />} />
-      <Route path="/register" element={<RegisterScreen />} />
+      <Route element={<GuestOnlyRoute />}>
+        <Route path="/welcome" element={<WelcomeScreen />} />
+        <Route path="/onboarding" element={<OnboardingScreen />} />
+        <Route path="/register" element={<RegisterScreen />} />
+        <Route path="/login" element={<LoginScreen />} />
+      </Route>
       <Route path="/verify-otp" element={<OtpVerifyScreen />} />
-      <Route path="/login" element={<LoginScreen />} />
 
       <Route element={<ProtectedRoute />}>
         <Route path="/recovery-code" element={<RecoveryCodeSetupScreen />} />
