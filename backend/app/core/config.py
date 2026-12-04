@@ -32,8 +32,8 @@ class Settings(BaseSettings):
     # JWT Session Security
     jwt_secret_key: str = "change-me-in-production-min-32-chars-secret-key"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 30
-    refresh_token_expire_days: int = 14
+    access_token_expire_minutes: int = 1440
+    refresh_token_expire_days: int = 3650
 
     # Firebase Admin
     firebase_project_id: str = ""
