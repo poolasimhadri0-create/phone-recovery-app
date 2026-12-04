@@ -328,6 +328,9 @@ class MainActivity : ComponentActivity() {
                                     settings.domStorageEnabled = true
                                     settings.databaseEnabled = true
                                     settings.setGeolocationEnabled(true)
+                                    settings.allowFileAccess = false
+                                    settings.allowContentAccess = false
+                                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                     settings.cacheMode = WebSettings.LOAD_DEFAULT
                                     settings.userAgentString = "${settings.userAgentString} UMRNAndroidApp/1.0"
 
@@ -341,7 +344,8 @@ class MainActivity : ComponentActivity() {
                                             val uri = request?.url ?: return false
                                             val host = uri.host.orEmpty()
                                             val appHost = Uri.parse(homeUrl).host.orEmpty()
-                                            if (host == appHost || host.endsWith("firebaseapp.com") || host.endsWith("google.com") && uri.path?.contains("/_/auth") == true) {
+                                            val isHttps = uri.scheme.equals("https", ignoreCase = true)
+                                            if (isHttps && (host == appHost || host.endsWith("firebaseapp.com") || (host.endsWith("google.com") && uri.path?.contains("/_/auth") == true))) {
                                                 return false
                                             }
                                             runCatching {
@@ -392,7 +396,13 @@ class MainActivity : ComponentActivity() {
                                         }
 
                                         override fun onPermissionRequest(request: PermissionRequest?) {
-                                            request?.grant(request.resources)
+                                            val reqHost = request?.origin?.host.orEmpty()
+                                            val appHost = Uri.parse(homeUrl).host.orEmpty()
+                                            if (reqHost == appHost) {
+                                                request?.grant(request.resources)
+                                            } else {
+                                                request?.deny()
+                                            }
                                         }
                                     }
 
