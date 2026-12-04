@@ -33,6 +33,8 @@ class Device(Base):
     lost_mode_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     lost_mode_message: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     lost_mode_contact_phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    offline_sms_contact_phone: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    offline_sms_keyword: Mapped[str] = mapped_column(String(40), default="UMRN LOCATE", nullable=False)
     location_permitted: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     battery_permitted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     last_battery_level: Mapped[Optional[int]] = mapped_column(nullable=True)

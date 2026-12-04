@@ -4,6 +4,7 @@ import {
   bindEnrolledDevicePrivateKey,
   detectCurrentDeviceProfile,
   generateDeviceEnrollmentKeypair,
+  getLocallyEnrolledDeviceIds,
   removeLocalDevicePrivateKey,
   signLocationPayload,
 } from '../../core/crypto/deviceCrypto';
@@ -43,6 +44,12 @@ export const prodDeviceRepository = {
         if (normalized.bleBeaconId && window.UmrnAndroidBridge?.setBleBeaconId) {
           window.UmrnAndroidBridge.setBleBeaconId(normalized.bleBeaconId);
         }
+        if (window.UmrnAndroidBridge?.setSmsLocateConfig) {
+          window.UmrnAndroidBridge.setSmsLocateConfig(
+            normalized.offlineSmsContactPhone || '',
+            normalized.offlineSmsKeyword || 'UMRN LOCATE'
+          );
+        }
       }
     } catch {
       // Ignore bridge error outside Android WebView
@@ -53,7 +60,20 @@ export const prodDeviceRepository = {
   async listDevices() {
     const payload = await apiClient.get(API_ENDPOINTS.DEVICES_LIST);
     const items = Array.isArray(payload) ? payload : payload?.devices || [];
-    return items.map(normalizeDevice);
+    const normalizedList = items.map(normalizeDevice);
+    try {
+      const localIds = getLocallyEnrolledDeviceIds();
+      const matchedLocal = normalizedList.find((d) => localIds.includes(d.deviceId));
+      if (matchedLocal && typeof window !== 'undefined' && window.UmrnAndroidBridge?.setSmsLocateConfig) {
+        window.UmrnAndroidBridge.setSmsLocateConfig(
+          matchedLocal.offlineSmsContactPhone || '',
+          matchedLocal.offlineSmsKeyword || 'UMRN LOCATE'
+        );
+      }
+    } catch {
+      // Ignore bridge error outside Android WebView
+    }
+    return normalizedList;
   },
 
   async getDevice(deviceId) {
@@ -102,6 +122,12 @@ export const prodDeviceRepository = {
         window.UmrnAndroidBridge.onDeviceEnrolled(normalized.deviceId);
         if (normalized.bleBeaconId && window.UmrnAndroidBridge?.setBleBeaconId) {
           window.UmrnAndroidBridge.setBleBeaconId(normalized.bleBeaconId);
+        }
+        if (window.UmrnAndroidBridge?.setSmsLocateConfig) {
+          window.UmrnAndroidBridge.setSmsLocateConfig(
+            normalized.offlineSmsContactPhone || '',
+            normalized.offlineSmsKeyword || 'UMRN LOCATE'
+          );
         }
       }
     } catch {
@@ -217,6 +243,25 @@ export const prodDeviceRepository = {
   async cancelLostMode(deviceId) {
     const payload = await apiClient.post(API_ENDPOINTS.DEVICE_CANCEL_LOST_MODE(deviceId), {});
     return normalizeDevice(payload?.device || payload);
+  },
+
+  async updateSmsLocateConfig(deviceId, { trustedPhone = '', keyword = 'UMRN LOCATE' } = {}) {
+    const payload = await apiClient.patch(API_ENDPOINTS.DEVICE_SMS_LOCATE(deviceId), {
+      trusted_phone: trustedPhone ? trustedPhone.trim() : '',
+      keyword: (keyword || 'UMRN LOCATE').trim(),
+    });
+    const normalized = normalizeDevice(payload?.device || payload);
+    try {
+      if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.setSmsLocateConfig) {
+        window.UmrnAndroidBridge.setSmsLocateConfig(
+          normalized.offlineSmsContactPhone || '',
+          normalized.offlineSmsKeyword || 'UMRN LOCATE'
+        );
+      }
+    } catch {
+      // Ignore bridge error outside Android WebView
+    }
+    return normalized;
   },
 
   async getOfflineDiscoveryReports(deviceId, ephemeralIdentifier = null) {

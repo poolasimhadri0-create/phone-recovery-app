@@ -116,6 +116,8 @@ export function normalizeDevice(raw) {
     locationPermitted: raw.location_permitted !== false,
     lastLocation: lastLocation ? normalizeLocation(lastLocation) : null,
     bleBeaconId: raw.ble_beacon_id || raw.bleBeaconId || null,
+    offlineSmsContactPhone: raw.offline_sms_contact_phone || raw.offlineSmsContactPhone || null,
+    offlineSmsKeyword: raw.offline_sms_keyword || raw.offlineSmsKeyword || 'UMRN LOCATE',
     locatePending: Boolean(raw.locate_pending ?? raw.locatePending),
     pendingCommand: raw.pending_command || raw.pendingCommand || null,
     securityHistory: Array.isArray(raw.security_history) ? raw.security_history : [],

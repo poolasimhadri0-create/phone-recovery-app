@@ -15,6 +15,7 @@ from app.schemas.device import (
     DeviceListResponse,
     DevicePermissionsPayload,
     DeviceResponse,
+    DeviceSmsLocateConfigRequest,
 )
 from app.services.device_service import DeviceService
 from app.services.locate_hub import locate_hub
@@ -66,6 +67,20 @@ def update_device_permissions(
     db: Session = Depends(get_db),
 ):
     return DeviceService(db).update_permissions(
+        owner_id=auth.user.id,
+        device_id=device_id,
+        req=req,
+    )
+
+
+@router.patch("/{device_id}/sms-locate", response_model=DeviceResponse)
+def update_device_sms_locate(
+    device_id: str,
+    req: DeviceSmsLocateConfigRequest,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    return DeviceService(db).update_sms_locate_config(
         owner_id=auth.user.id,
         device_id=device_id,
         req=req,

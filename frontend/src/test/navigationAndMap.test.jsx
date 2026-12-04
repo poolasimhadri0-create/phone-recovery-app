@@ -281,4 +281,67 @@ describe('Navigation & Map States', () => {
       tokenManager.clearSession();
     }
   });
+
+  it('configures Trusted Family Number for Offline SMS Locate on Dashboard', async () => {
+    tokenManager.setSession({
+      accessToken: 'sms-cfg-token',
+      user: { name: 'Tester', phone: '+919390691063' },
+    });
+
+    const updateSmsLocateConfig = vi.fn().mockResolvedValue({
+      deviceId: 'UMRN-DEV-SMS1',
+      deviceName: 'OPPO F29',
+      online: true,
+      locationPermitted: true,
+      offlineSmsContactPhone: '+919876543210',
+      offlineSmsKeyword: 'UMRN LOCATE',
+      lastSeen: new Date().toISOString(),
+      lastLocation: null,
+    });
+
+    const devSpy = vi.spyOn(repositories, 'getDeviceRepository').mockReturnValue({
+      listDevices: vi.fn().mockResolvedValue([
+        {
+          deviceId: 'UMRN-DEV-SMS1',
+          deviceName: 'OPPO F29',
+          online: true,
+          locationPermitted: true,
+          offlineSmsContactPhone: null,
+          offlineSmsKeyword: 'UMRN LOCATE',
+          lastSeen: new Date().toISOString(),
+          lastLocation: null,
+        },
+      ]),
+      updateSmsLocateConfig,
+    });
+    const authSpy = vi.spyOn(repositories, 'getAuthRepository').mockReturnValue({
+      getRecoveryCodesStatus: vi.fn().mockResolvedValue({ unused_count: 1 }),
+    });
+    const secSpy = vi.spyOn(repositories, 'getSecurityRepository').mockReturnValue({
+      getSecurityEvents: vi.fn().mockResolvedValue([]),
+    });
+
+    try {
+      renderWithRouter('/home');
+      const phoneInput = await screen.findByLabelText(/Trusted Family Phone Number/i);
+      fireEvent.change(phoneInput, { target: { value: '+919876543210' } });
+      const saveBtn = screen.getByRole('button', { name: /Save Trusted Number/i });
+      fireEvent.click(saveBtn);
+
+      await waitFor(() => {
+        expect(updateSmsLocateConfig).toHaveBeenCalledWith('UMRN-DEV-SMS1', {
+          trustedPhone: '+919876543210',
+          keyword: 'UMRN LOCATE',
+        });
+      });
+
+      expect(await screen.findByText(/SMS Ready \(\*\*\*3210\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/Offline SMS Locate active!/i)).toBeInTheDocument();
+    } finally {
+      devSpy.mockRestore();
+      authSpy.mockRestore();
+      secSpy.mockRestore();
+      tokenManager.clearSession();
+    }
+  });
 });

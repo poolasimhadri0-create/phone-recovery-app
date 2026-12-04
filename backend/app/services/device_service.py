@@ -19,6 +19,7 @@ from app.schemas.device import (
     DeviceEnrollRequest,
     DevicePermissionsPayload,
     DeviceResponse,
+    DeviceSmsLocateConfigRequest,
     LocationSnapshotResponse,
 )
 from app.services.notification_service import NotificationService
@@ -85,6 +86,8 @@ def serialize_device(device: Device) -> DeviceResponse:
         battery_level=device.last_battery_level if device.battery_permitted else None,
         last_location=serialize_location_snapshot(device, device.latest_location),
         ble_beacon_id=compute_device_ble_beacon_id(device.device_id),
+        offline_sms_contact_phone=device.offline_sms_contact_phone,
+        offline_sms_keyword=device.offline_sms_keyword or "UMRN LOCATE",
         created_at=ensure_utc(device.created_at),
         updated_at=ensure_utc(device.updated_at),
     )
@@ -233,5 +236,37 @@ class DeviceService:
             resource=f"device:{device.device_id}",
             outcome="success",
         )
+        self.db.commit()
+        return serialize_device(device)
+
+    def update_sms_locate_config(
+        self,
+        *,
+        owner_id: str,
+        device_id: str,
+        req: DeviceSmsLocateConfigRequest,
+    ) -> DeviceResponse:
+        device = self.get_owned_device_entity(owner_id=owner_id, device_id=device_id)
+        device.offline_sms_contact_phone = req.trusted_phone
+        device.offline_sms_keyword = req.keyword
+        device.updated_at = utc_now()
+        masked = f"***{req.trusted_phone[-4:]}" if req.trusted_phone else "cleared"
+        self.security.add_audit_log(
+            actor_id=owner_id,
+            actor_type="user",
+            action="DEVICE_SMS_LOCATE_CONFIGURED",
+            resource=f"device:{device.device_id}",
+            outcome="success",
+            details_safe=f"trusted_phone={masked}",
+        )
+        if req.trusted_phone:
+            self.notifications.notify_user(
+                user_id=owner_id,
+                device_id=device.device_id,
+                event_type="SMS_LOCATE_CONFIGURED",
+                severity="info",
+                title=f"Offline SMS Locate ready for {device.display_name}",
+                body=f"Trusted contact ending {req.trusted_phone[-4:]} can request GPS via SMS ({req.keyword}).",
+            )
         self.db.commit()
         return serialize_device(device)

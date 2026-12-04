@@ -290,3 +290,39 @@ def test_location_ingestion_validation_replay_freshness_and_lost_mode(client, db
     assert hb_cleared.status_code == 200
     assert hb_cleared.json()["locate_pending"] is False
     assert hb_cleared.json()["pending_command"] is None
+
+    # Offline SMS Locate configuration (Trusted Family Number + Keyword)
+    sms_cfg = client.patch(
+        f"/api/v1/devices/{device_id}/sms-locate",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"trusted_phone": "+91 98765-43210", "keyword": "  umrn locate "},
+    )
+    assert sms_cfg.status_code == 200
+    assert sms_cfg.json()["offline_sms_contact_phone"] == "+919876543210"
+    assert sms_cfg.json()["offline_sms_keyword"] == "UMRN LOCATE"
+
+    # Cross-user update blocked
+    token_b = _register_user(client, "firebase-token-user-b")
+    sms_forbidden = client.patch(
+        f"/api/v1/devices/{device_id}/sms-locate",
+        headers={"Authorization": f"Bearer {token_b}"},
+        json={"trusted_phone": "+919999988888", "keyword": "UMRN LOCATE"},
+    )
+    assert sms_forbidden.status_code == 403
+
+    # Invalid short phone rejected cleanly
+    sms_invalid = client.patch(
+        f"/api/v1/devices/{device_id}/sms-locate",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"trusted_phone": "123", "keyword": "UMRN LOCATE"},
+    )
+    assert sms_invalid.status_code == 422
+
+    # Clearing trusted contact disables offline SMS responder safely
+    sms_clear = client.patch(
+        f"/api/v1/devices/{device_id}/sms-locate",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"trusted_phone": "", "keyword": "UMRN LOCATE"},
+    )
+    assert sms_clear.status_code == 200
+    assert sms_clear.json()["offline_sms_contact_phone"] is None

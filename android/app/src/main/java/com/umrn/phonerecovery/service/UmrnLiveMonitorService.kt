@@ -169,16 +169,18 @@ class UmrnLiveMonitorService : Service() {
         if (monitorLoopJob?.isActive != true) {
             monitorLoopJob = serviceScope.launch {
                 runCatching {
-                    val existingBeacon = app.sessionStore.getBleBeaconId()
-                    val beaconId = if (!existingBeacon.isNullOrBlank()) {
-                        existingBeacon
-                    } else {
-                        val fetched = app.apiService.getDevice(deviceId).bleBeaconId
-                        if (!fetched.isNullOrBlank()) {
-                            app.sessionStore.saveBleBeaconId(fetched)
-                        }
-                        fetched
+                    val deviceInfo = app.apiService.getDevice(deviceId)
+                    val fetchedBeacon = deviceInfo.bleBeaconId
+                    if (!fetchedBeacon.isNullOrBlank()) {
+                        app.sessionStore.saveBleBeaconId(fetchedBeacon)
                     }
+                    if (!deviceInfo.offlineSmsContactPhone.isNullOrBlank() || app.sessionStore.getSmsTrustedPhone() == null) {
+                        app.sessionStore.saveSmsLocateConfig(
+                            deviceInfo.offlineSmsContactPhone,
+                            deviceInfo.offlineSmsKeyword
+                        )
+                    }
+                    val beaconId = app.sessionStore.getBleBeaconId() ?: fetchedBeacon
                     bleMesh.startAdvertising(beaconId)
                 }
                 runCatching {

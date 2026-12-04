@@ -2,17 +2,36 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from app.api.v1.router import api_v1_router
 from app.core.config import get_settings
-from app.core.database import get_db
+from app.core.database import engine, get_db
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
 from app.integrations.aws.secrets import load_aws_secrets_into_env
 from app.integrations.whatsapp.ws_gateway import whatsapp_ws_gateway
 from app.middleware.correlation import CorrelationIdMiddleware
+
+
+def ensure_runtime_columns() -> None:
+    """Safely add additive columns on existing MySQL/SQLite databases without breaking startup."""
+    try:
+        inspector = inspect(engine)
+        if not inspector.has_table("devices"):
+            return
+        cols = {c["name"] for c in inspector.get_columns("devices")}
+        with engine.begin() as conn:
+            if "offline_sms_contact_phone" not in cols:
+                conn.execute(text("ALTER TABLE devices ADD COLUMN offline_sms_contact_phone VARCHAR(32) NULL"))
+            if "offline_sms_keyword" not in cols:
+                conn.execute(
+                    text("ALTER TABLE devices ADD COLUMN offline_sms_keyword VARCHAR(40) NOT NULL DEFAULT 'UMRN LOCATE'")
+                )
+    except Exception:
+        # Tests using clean create_all or non-ALTER contexts remain unaffected
+        pass
 
 
 @asynccontextmanager
@@ -21,6 +40,7 @@ async def lifespan(_: FastAPI):
     if settings.aws_secrets_manager_secret_id:
         load_aws_secrets_into_env(settings.aws_secrets_manager_secret_id, settings.aws_region)
     configure_logging("DEBUG" if settings.debug else "INFO")
+    ensure_runtime_columns()
     ws_started = False
     if (settings.whatsapp_provider or "").strip().lower() in ("websocket", "whatsapp_ws") and settings.whatsapp_ws_autoconnect:
         await whatsapp_ws_gateway.start()

@@ -118,6 +118,8 @@ data class DeviceDto(
     @SerializedName("last_seen_at") val lastSeenAt: String?,
     @SerializedName("last_location") val lastLocation: LocationSnapshotDto?,
     @SerializedName("ble_beacon_id") val bleBeaconId: String? = null,
+    @SerializedName("offline_sms_contact_phone") val offlineSmsContactPhone: String? = null,
+    @SerializedName("offline_sms_keyword") val offlineSmsKeyword: String? = null,
     @SerializedName("locate_pending") val locatePending: Boolean = false,
     @SerializedName("pending_command") val pendingCommand: String? = null
 )

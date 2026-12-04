@@ -12,6 +12,7 @@ import {
   KeyRound,
   Lock,
   MapPin,
+  MessageSquare,
   Plus,
   Power,
   Radar,
@@ -57,6 +58,11 @@ export function HomeDashboardScreen() {
   const [monitorBusy, setMonitorBusy] = useState(false);
   const [monitorNotice, setMonitorNotice] = useState('');
   const [showPowerOffGuide, setShowPowerOffGuide] = useState(false);
+  const [smsDeviceId, setSmsDeviceId] = useState('');
+  const [smsTrustedPhone, setSmsTrustedPhone] = useState('');
+  const [smsKeyword, setSmsKeyword] = useState('UMRN LOCATE');
+  const [smsSaving, setSmsSaving] = useState(false);
+  const [smsFeedback, setSmsFeedback] = useState({ type: '', text: '' });
 
   const loadDashboard = useCallback(async () => {
     setLoading(true);
@@ -68,6 +74,19 @@ export function HomeDashboardScreen() {
       ]);
       setDevices(deviceList);
       setEvents(securityEvents);
+      if (deviceList.length > 0) {
+        const localIdsList = getLocallyEnrolledDeviceIds();
+        const preferred =
+          deviceList.find((d) => localIdsList.includes(d.deviceId)) ||
+          deviceList.find((d) => d.offlineSmsContactPhone) ||
+          deviceList[0];
+        setSmsDeviceId((prev) => {
+          const target = deviceList.find((d) => d.deviceId === prev) || preferred;
+          setSmsTrustedPhone(target.offlineSmsContactPhone || '');
+          setSmsKeyword(target.offlineSmsKeyword || 'UMRN LOCATE');
+          return target.deviceId;
+        });
+      }
     } catch (err) {
       setError(err?.message || 'Could not load your protection summary.');
     } finally {
@@ -153,6 +172,36 @@ export function HomeDashboardScreen() {
       setMonitorNotice(err?.message || 'Could not start automatic phone monitoring.');
     } finally {
       setMonitorBusy(false);
+    }
+  };
+
+  const handleSaveSmsLocate = async (e, clearOverride = false) => {
+    if (e) e.preventDefault();
+    const targetId = smsDeviceId || devices[0]?.deviceId;
+    if (!targetId) return;
+    setSmsSaving(true);
+    setSmsFeedback({ type: '', text: '' });
+    try {
+      const updated = await getDeviceRepository().updateSmsLocateConfig(targetId, {
+        trustedPhone: clearOverride ? '' : smsTrustedPhone,
+        keyword: smsKeyword || 'UMRN LOCATE',
+      });
+      setDevices((prev) => prev.map((d) => (d.deviceId === updated.deviceId ? updated : d)));
+      setSmsTrustedPhone(updated.offlineSmsContactPhone || '');
+      setSmsKeyword(updated.offlineSmsKeyword || 'UMRN LOCATE');
+      setSmsFeedback({
+        type: 'success',
+        text: updated.offlineSmsContactPhone
+          ? `Offline SMS Locate active! Send "${updated.offlineSmsKeyword}" from ${updated.offlineSmsContactPhone} when Net & Bluetooth are OFF.`
+          : 'Trusted Family Number cleared.',
+      });
+    } catch (err) {
+      setSmsFeedback({
+        type: 'error',
+        text: err?.message || 'Enter a valid 7 to 15 digit Trusted Family phone number.',
+      });
+    } finally {
+      setSmsSaving(false);
     }
   };
 
@@ -472,6 +521,128 @@ export function HomeDashboardScreen() {
                 </div>
               )}
             </section>
+
+            {/* Offline SMS Locate Card (Works when Data, Wi-Fi & Bluetooth are OFF) */}
+            {devices.length > 0 && (
+              <section className="umrn-card umrn-stack-sm" aria-label="Offline SMS Locate Setup">
+                <div className="umrn-row-between umrn-wrap" style={{ gap: 8 }}>
+                  <div className="umrn-row" style={{ gap: 8 }}>
+                    <MessageSquare size={18} style={{ color: 'var(--color-primary)' }} aria-hidden="true" />
+                    <div>
+                      <h2 className="umrn-section-title" style={{ margin: 0 }}>
+                        Offline SMS Locate (Net &amp; Bluetooth OFF)
+                      </h2>
+                      <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                        Send an SMS from your Trusted Family Number to receive an automatic Google Maps GPS link reply — no app required on their phone.
+                      </div>
+                    </div>
+                  </div>
+                  {(() => {
+                    const selectedSmsDev = devices.find((d) => d.deviceId === smsDeviceId) || devices[0];
+                    const activePhone = selectedSmsDev?.offlineSmsContactPhone;
+                    return (
+                      <StatusBadge
+                        label={activePhone ? `SMS Ready (***${activePhone.slice(-4)})` : 'Setup Needed'}
+                        tone={activePhone ? 'success' : 'warning'}
+                        showDot={false}
+                      />
+                    );
+                  })()}
+                </div>
+
+                <form onSubmit={handleSaveSmsLocate} className="umrn-stack-sm">
+                  <div className="umrn-grid-2">
+                    {devices.length > 1 && (
+                      <label style={{ gridColumn: '1 / -1', fontSize: '0.8rem', fontWeight: 600 }}>
+                        Protected Phone
+                        <select
+                          aria-label="Protected Phone for Offline SMS Locate"
+                          className="umrn-field__input"
+                          value={smsDeviceId || devices[0]?.deviceId || ''}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSmsDeviceId(nextId);
+                            const nextDev = devices.find((d) => d.deviceId === nextId);
+                            setSmsTrustedPhone(nextDev?.offlineSmsContactPhone || '');
+                            setSmsKeyword(nextDev?.offlineSmsKeyword || 'UMRN LOCATE');
+                            setSmsFeedback({ type: '', text: '' });
+                          }}
+                          style={{ marginTop: 4 }}
+                        >
+                          {devices.map((d) => (
+                            <option key={d.deviceId} value={d.deviceId}>
+                              {d.deviceName}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
+                    <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                      Trusted Family Phone Number
+                      <input
+                        type="tel"
+                        aria-label="Trusted Family Phone Number"
+                        className="umrn-field__input"
+                        placeholder="+919876543210"
+                        value={smsTrustedPhone}
+                        onChange={(e) => setSmsTrustedPhone(e.target.value)}
+                        style={{ marginTop: 4 }}
+                      />
+                    </label>
+
+                    <label style={{ fontSize: '0.8rem', fontWeight: 600 }}>
+                      Secret SMS Keyword
+                      <input
+                        type="text"
+                        aria-label="Secret SMS Keyword"
+                        className="umrn-field__input"
+                        placeholder="UMRN LOCATE"
+                        value={smsKeyword}
+                        onChange={(e) => setSmsKeyword(e.target.value.toUpperCase())}
+                        style={{ marginTop: 4 }}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="umrn-row umrn-wrap" style={{ gap: 8 }}>
+                    <PrimaryButton type="submit" size="sm" loading={smsSaving}>
+                      Save Trusted Number
+                    </PrimaryButton>
+                    {smsTrustedPhone && (
+                      <SecondaryButton
+                        size="sm"
+                        disabled={smsSaving}
+                        onClick={() => handleSaveSmsLocate(null, true)}
+                      >
+                        Disable SMS Reply
+                      </SecondaryButton>
+                    )}
+                  </div>
+
+                  {smsFeedback.text && (
+                    <div
+                      role={smsFeedback.type === 'error' ? 'alert' : 'status'}
+                      style={{
+                        fontSize: '0.8rem',
+                        padding: '8px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        background:
+                          smsFeedback.type === 'error'
+                            ? 'var(--status-danger-bg)'
+                            : 'var(--status-success-bg)',
+                        color:
+                          smsFeedback.type === 'error'
+                            ? 'var(--status-danger)'
+                            : 'var(--status-success)',
+                      }}
+                    >
+                      {smsFeedback.text}
+                    </div>
+                  )}
+                </form>
+              </section>
+            )}
 
             {/* Compact Emergency UMRN Recovery Code Vault */}
             <section className="umrn-dash-vault umrn-stack-sm" aria-label="Emergency Recovery Code">

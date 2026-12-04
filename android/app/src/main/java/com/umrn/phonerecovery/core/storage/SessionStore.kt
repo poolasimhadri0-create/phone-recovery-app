@@ -24,6 +24,8 @@ class SessionStore(context: Context) {
     fun getPhoneE164(): String? = prefs.getString(KEY_PHONE, null)
     fun getEnrolledDeviceId(): String? = prefs.getString(KEY_ENROLLED_DEVICE_ID, null)
     fun getBleBeaconId(): String? = prefs.getString(KEY_BLE_BEACON_ID, null)
+    fun getSmsTrustedPhone(): String? = prefs.getString(KEY_SMS_TRUSTED_PHONE, null)
+    fun getSmsKeyword(): String = prefs.getString(KEY_SMS_KEYWORD, null) ?: "UMRN LOCATE"
 
     fun saveSession(accessToken: String, refreshToken: String, phoneE164: String) {
         prefs.edit()
@@ -41,10 +43,24 @@ class SessionStore(context: Context) {
         prefs.edit().putString(KEY_BLE_BEACON_ID, bleBeaconId).apply()
     }
 
+    fun saveSmsLocateConfig(trustedPhone: String?, keyword: String?) {
+        val editor = prefs.edit()
+        if (trustedPhone.isNullOrBlank()) {
+            editor.remove(KEY_SMS_TRUSTED_PHONE)
+        } else {
+            editor.putString(KEY_SMS_TRUSTED_PHONE, trustedPhone.trim())
+        }
+        val cleanKw = keyword?.trim()?.uppercase()?.ifBlank { "UMRN LOCATE" } ?: "UMRN LOCATE"
+        editor.putString(KEY_SMS_KEYWORD, cleanKw)
+        editor.apply()
+    }
+
     fun clearEnrolledDeviceId() {
         prefs.edit()
             .remove(KEY_ENROLLED_DEVICE_ID)
             .remove(KEY_BLE_BEACON_ID)
+            .remove(KEY_SMS_TRUSTED_PHONE)
+            .remove(KEY_SMS_KEYWORD)
             .apply()
     }
 
@@ -58,5 +74,7 @@ class SessionStore(context: Context) {
         private const val KEY_PHONE = "phone_e164"
         private const val KEY_ENROLLED_DEVICE_ID = "enrolled_device_id"
         private const val KEY_BLE_BEACON_ID = "ble_beacon_id"
+        private const val KEY_SMS_TRUSTED_PHONE = "sms_trusted_phone"
+        private const val KEY_SMS_KEYWORD = "sms_keyword"
     }
 }

@@ -49,6 +49,32 @@ class DeviceBindKeyRequest(BaseModel):
         return _validate_public_key_pem(v)
 
 
+class DeviceSmsLocateConfigRequest(BaseModel):
+    trusted_phone: Optional[str] = Field(default=None, max_length=32)
+    keyword: str = Field(default="UMRN LOCATE", min_length=3, max_length=40)
+
+    @field_validator("trusted_phone")
+    @classmethod
+    def validate_trusted_phone(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        stripped = v.strip()
+        if not stripped:
+            return None
+        digits = "".join(ch for ch in stripped if ch.isdigit())
+        if len(digits) < 7 or len(digits) > 15:
+            raise ValueError("Enter a valid trusted family phone number (7 to 15 digits).")
+        return ("+" + digits) if stripped.startswith("+") else digits
+
+    @field_validator("keyword")
+    @classmethod
+    def validate_keyword(cls, v: str) -> str:
+        collapsed = " ".join((v or "").strip().split()).upper()
+        if len(collapsed) < 3 or len(collapsed) > 40:
+            raise ValueError("SMS keyword must be between 3 and 40 characters.")
+        return collapsed
+
+
 class LocationSnapshotResponse(BaseModel):
     device_id: str
     latitude: float
@@ -92,6 +118,8 @@ class DeviceResponse(BaseModel):
     battery_level: Optional[int] = None
     last_location: Optional[LocationSnapshotResponse] = None
     ble_beacon_id: Optional[str] = None
+    offline_sms_contact_phone: Optional[str] = None
+    offline_sms_keyword: str = "UMRN LOCATE"
     locate_pending: bool = False
     pending_command: Optional[str] = None
     created_at: datetime

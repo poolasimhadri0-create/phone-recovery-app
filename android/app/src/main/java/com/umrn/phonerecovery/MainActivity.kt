@@ -185,6 +185,12 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun setSmsLocateConfig(trustedPhone: String?, keyword: String?) {
+            val app = application as UmrnApplication
+            app.sessionStore.saveSmsLocateConfig(trustedPhone, keyword)
+        }
+
+        @JavascriptInterface
         fun requestNativePermissions() {
             runOnUiThread {
                 requestAllRuntimePermissions()
@@ -231,6 +237,14 @@ class MainActivity : ComponentActivity() {
                 if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
                     needed.add(perm)
                 }
+            }
+        }
+        listOf(
+            Manifest.permission.RECEIVE_SMS,
+            Manifest.permission.SEND_SMS
+        ).forEach { perm ->
+            if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(perm)
             }
         }
         if (needed.isNotEmpty()) {
