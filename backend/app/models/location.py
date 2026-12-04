@@ -58,7 +58,10 @@ class SavedPlace(Base):
     """User-pinned exact building/PG/home/office name matched by GPS geofence radius."""
 
     __tablename__ = "saved_places"
-    __table_args__ = (Index("ix_saved_places_user", "user_id"),)
+    __table_args__ = (
+        Index("ix_saved_places_user", "user_id"),
+        {"mysql_charset": "utf8mb4", "mysql_collate": "utf8mb4_0900_ai_ci"},
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=generate_uuid)
     user_id: Mapped[str] = mapped_column(
