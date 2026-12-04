@@ -88,7 +88,9 @@ export function ProfileSettingsScreen() {
             setNotificationsEnabled(res.notificationsEnabled);
             try {
               localStorage.setItem('umrn_notifications_enabled', String(res.notificationsEnabled));
-              window.UmrnAndroidBridge?.setLiveNotificationEnabled?.(res.notificationsEnabled);
+              if (!res.notificationsEnabled) {
+                window.UmrnAndroidBridge?.setLiveNotificationEnabled?.(false);
+              }
             } catch {
               // Ignore
             }
@@ -295,7 +297,9 @@ export function ProfileSettingsScreen() {
                   setNotificationsEnabled(next);
                   try {
                     localStorage.setItem('umrn_notifications_enabled', String(next));
-                    window.UmrnAndroidBridge?.setLiveNotificationEnabled?.(next);
+                    if (!next) {
+                      window.UmrnAndroidBridge?.setLiveNotificationEnabled?.(false);
+                    }
                   } catch {
                     // Ignore
                   }
