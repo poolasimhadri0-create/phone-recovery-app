@@ -24,8 +24,10 @@ export function BottomNavigation() {
               `umrn-bottom-nav__item ${isActive ? 'umrn-bottom-nav__item--active' : ''}`
             }
           >
-            <Icon size={20} aria-hidden="true" />
-            <span>{label}</span>
+            <span className="umrn-bottom-nav__icon-wrap" aria-hidden="true">
+              <Icon size={20} strokeWidth={2.2} />
+            </span>
+            <span className="umrn-bottom-nav__label">{label}</span>
           </NavLink>
         ))}
       </div>

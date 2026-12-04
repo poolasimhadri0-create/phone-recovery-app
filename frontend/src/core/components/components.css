@@ -20,17 +20,50 @@
   transition:
     background-color var(--transition-fast),
     border-color var(--transition-fast),
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow var(--transition-fast),
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 220ms ease,
     opacity var(--transition-fast);
 }
 
+.umrn-btn::after {
+  content: '';
+  position: absolute;
+  top: -25%;
+  left: -60%;
+  width: 45%;
+  height: 150%;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.34) 50%,
+    transparent 100%
+  );
+  transform: skewX(-20deg);
+  pointer-events: none;
+  opacity: 0;
+}
+
 .umrn-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
+  transform: translateY(-1.5px);
+}
+
+.umrn-btn:hover:not(:disabled)::after,
+.umrn-btn.is-pressed::after {
+  opacity: 1;
+  animation: umrn-btn-shine 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .umrn-btn:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: scale(0.94);
+}
+
+.umrn-btn.is-pressed.umrn-btn--primary {
+  box-shadow: 0 0 0 5px rgba(37, 99, 235, 0.24), 0 10px 24px rgba(15, 82, 186, 0.34);
+}
+
+.umrn-btn.is-pressed.umrn-btn--secondary,
+.umrn-btn.is-pressed.umrn-btn--outline {
+  box-shadow: 0 0 0 4px var(--color-primary-soft);
 }
 
 .umrn-btn:disabled {
@@ -493,72 +526,97 @@
 
 .umrn-bottom-nav {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
+  left: 10px;
+  right: 10px;
+  bottom: max(10px, env(safe-area-inset-bottom, 0px));
   z-index: 50;
-  width: 100%;
-  max-width: 100%;
+  width: auto;
+  max-width: 640px;
+  margin: 0 auto;
   overflow: hidden;
-  height: var(--bottom-nav-height);
+  height: 66px;
+  border-radius: 24px;
   background: var(--bg-glass);
-  backdrop-filter: blur(14px);
-  border-top: 1px solid var(--border-subtle);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid var(--border-strong);
+  box-shadow:
+    0 14px 34px rgba(7, 19, 41, 0.2),
+    0 2px 10px rgba(15, 82, 186, 0.12);
 }
 
 .umrn-bottom-nav__list {
   height: 100%;
-  max-width: 680px;
-  margin: 0 auto;
-  padding: 0 var(--space-2);
+  width: 100%;
+  padding: 5px 6px;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   align-items: center;
+  gap: 4px;
 }
 
 .umrn-bottom-nav__item {
   position: relative;
   overflow: hidden;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 6px 4px;
-  border-radius: var(--radius-md);
+  gap: 2px;
+  padding: 4px 2px;
+  border-radius: 18px;
   color: var(--text-muted);
-  font-size: 0.6875rem;
+  font-size: 0.67rem;
   font-weight: 600;
   transition:
-    color var(--transition-fast),
-    background-color var(--transition-fast),
-    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+    color 200ms ease,
+    background-color 220ms ease,
+    box-shadow 220ms ease,
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-.umrn-bottom-nav__item:active {
-  transform: scale(0.92);
+.umrn-bottom-nav__item:active,
+.umrn-bottom-nav__item.is-pressed {
+  transform: scale(0.9);
 }
 
-.umrn-bottom-nav__item svg {
-  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+.umrn-bottom-nav__icon-wrap {
+  width: 34px;
+  height: 26px;
+  border-radius: 13px;
+  display: grid;
+  place-items: center;
+  transition:
+    transform 260ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 220ms ease,
+    box-shadow 220ms ease;
+}
+
+.umrn-bottom-nav__icon-wrap svg {
+  transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
   flex-shrink: 0;
 }
 
-.umrn-bottom-nav__item span {
+.umrn-bottom-nav__label {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  letter-spacing: -0.01em;
 }
 
 .umrn-bottom-nav__item--active {
   color: var(--color-primary);
-  background: var(--color-primary-soft);
+  font-weight: 700;
 }
 
-.umrn-bottom-nav__item--active svg {
-  transform: translateY(-1px) scale(1.08);
+.umrn-bottom-nav__item--active .umrn-bottom-nav__icon-wrap {
+  background: linear-gradient(135deg, var(--color-primary), var(--color-accent));
+  color: #ffffff;
+  transform: translateY(-2px) scale(1.06);
+  box-shadow: 0 6px 14px rgba(15, 82, 186, 0.34);
+  animation: umrn-nav-pop 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 /* Map Container */

@@ -108,5 +108,6 @@ describe('Reusable UI Components', () => {
     expect(btn).toBeInTheDocument();
     fireEvent.pointerDown(btn, { clientX: 20, clientY: 16 });
     expect(btn.querySelector('.umrn-ripple-ink')).not.toBeNull();
+    expect(btn.querySelector('.umrn-ripple-burst')).not.toBeNull();
   });
 });
