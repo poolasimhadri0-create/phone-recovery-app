@@ -63,4 +63,20 @@ class TokenPairResponse(BaseModel):
 
 class RecoveryCodesIssuedResponse(BaseModel):
     codes: list[str] = Field(..., description="Displayed at generation time. Backend stores only salted hashes.")
-    warning: str = "Save or remember this permanent letters-only UMRN recovery code to access your account if your phone is lost."
+    warning: str = "Save or remember this permanent UMRN recovery code to access your account if your phone is lost."
+
+
+class SetCustomRecoveryCodeRequest(BaseModel):
+    code: str = Field(..., min_length=4, max_length=16, description="Custom 4-16 character number or word code.")
+
+    @field_validator("code")
+    @classmethod
+    def validate_custom_code(cls, v: str) -> str:
+        import re
+
+        cleaned = " ".join((v or "").strip().split()).upper()
+        if not re.fullmatch(r"[A-Z0-9-]+", cleaned):
+            raise ValueError("Use only numbers and/or English letters (4 to 16 characters, no spaces).")
+        if len(cleaned.replace("-", "")) < 4:
+            raise ValueError("Recovery code must have at least 4 letters or numbers.")
+        return cleaned

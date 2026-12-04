@@ -50,6 +50,7 @@ export const API_ENDPOINTS = {
   AUTH_LOGOUT: '/api/v1/auth/logout',
   AUTH_RECOVERY: '/api/v1/auth/recovery',
   AUTH_RECOVERY_CODES: '/api/v1/auth/recovery-codes',
+  AUTH_RECOVERY_CODES_CUSTOM: '/api/v1/auth/recovery-codes/custom',
   AUTH_RECOVERY_CODES_STATUS: '/api/v1/auth/recovery-codes/status',
   AUTH_DEV_OTP_REQUEST: '/api/v1/auth/dev-otp/request',
   AUTH_DEV_OTP_VERIFY: '/api/v1/auth/dev-otp/verify',

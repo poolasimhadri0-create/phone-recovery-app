@@ -90,6 +90,8 @@ export function HomeDashboardScreen() {
   const [unusedCodesCount, setUnusedCodesCount] = useState(() => user?.unusedRecoveryCodesCount ?? null);
   const [codesBusy, setCodesBusy] = useState(false);
   const [codesError, setCodesError] = useState('');
+  const [customCodeInput, setCustomCodeInput] = useState('');
+  const [customCodeStatus, setCustomCodeStatus] = useState('');
   const [showAllCodes, setShowAllCodes] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
   const [monitorBusy, setMonitorBusy] = useState(false);
@@ -194,6 +196,7 @@ export function HomeDashboardScreen() {
 
   const handleIssueCodes = async () => {
     setCodesError('');
+    setCustomCodeStatus('');
     setCodesBusy(true);
     try {
       const res = await getAuthRepository().issueRecoveryCodes();
@@ -202,6 +205,30 @@ export function HomeDashboardScreen() {
       setUnusedCodesCount(next.length);
     } catch (err) {
       setCodesError(err?.message || 'Unable to generate recovery codes.');
+    } finally {
+      setCodesBusy(false);
+    }
+  };
+
+  const handleSetCustomCode = async (e) => {
+    e.preventDefault();
+    const cleaned = customCodeInput.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (cleaned.replace(/-/g, '').length < 4) {
+      setCodesError('Enter at least 4 numbers or letters (e.g. 2580 or RAVI24).');
+      return;
+    }
+    setCodesError('');
+    setCustomCodeStatus('');
+    setCodesBusy(true);
+    try {
+      const res = await getAuthRepository().setCustomRecoveryCode(cleaned);
+      const next = res?.codes?.length ? res.codes : [cleaned];
+      setRecoveryCodes(next);
+      setUnusedCodesCount(next.length);
+      setCustomCodeInput('');
+      setCustomCodeStatus(`Custom recovery code "${next[0]}" saved! Use it with your mobile number on any other phone.`);
+    } catch (err) {
+      setCodesError(err?.message || 'Unable to set custom recovery code.');
     } finally {
       setCodesBusy(false);
     }
@@ -742,19 +769,19 @@ export function HomeDashboardScreen() {
                       Lost Phone Recovery Code (UMRN)
                     </h2>
                     <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                      Use this 4-letter code on any other mobile if your phone is lost
+                      Set an easy number or code you can remember to sign in on any other mobile
                     </div>
                   </div>
                 </div>
                 <StatusBadge
                   label={
                     recoveryCodes.length > 0
-                      ? 'Save This ID'
+                      ? 'Code Ready'
                       : unusedCodesCount > 0
                         ? `${unusedCodesCount} Active`
                         : 'Setup Required'
                   }
-                  tone={recoveryCodes.length > 0 ? 'warning' : unusedCodesCount > 0 ? 'success' : 'info'}
+                  tone={recoveryCodes.length > 0 || unusedCodesCount > 0 ? 'success' : 'info'}
                   showDot={false}
                 />
               </div>
@@ -773,7 +800,7 @@ export function HomeDashboardScreen() {
                   >
                     <div>
                       <div style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--color-primary)', textTransform: 'uppercase' }}>
-                        Permanent Letters-Only Code
+                        Active Recovery Code
                       </div>
                       <div className="mono" style={{ fontSize: '1.22rem', fontWeight: 800, letterSpacing: '0.06em' }}>
                         {recoveryCodes[0]}
@@ -788,7 +815,7 @@ export function HomeDashboardScreen() {
                         {copiedKey === 'home-primary' ? 'Copied' : 'Copy'}
                       </SecondaryButton>
                       <SecondaryButton size="sm" icon={RefreshCw} loading={codesBusy} onClick={handleIssueCodes}>
-                        New Code
+                        Auto Generate
                       </SecondaryButton>
                     </div>
                   </div>
@@ -837,14 +864,55 @@ export function HomeDashboardScreen() {
                 <div className="umrn-row-between umrn-wrap" style={{ gap: 10 }}>
                   <span style={{ fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
                     {codesBusy
-                      ? 'Generating your UMRN recovery code...'
+                      ? 'Saving your UMRN recovery code...'
                       : unusedCodesCount > 0
-                        ? 'Your permanent 4-letter UMRN code is active. Generate a new one anytime.'
-                        : 'Generate a 4-letter UMRN recovery code to sign in from another phone anytime.'}
+                        ? 'Your custom/UMRN recovery code is active. Set an easier number or code below anytime.'
+                        : 'Set an easy number/code below (or auto-generate) to sign in from another phone anytime.'}
                   </span>
                   <SecondaryButton size="sm" icon={KeyRound} loading={codesBusy} onClick={handleIssueCodes}>
-                    {unusedCodesCount > 0 ? 'Generate New Code' : 'Generate Recovery Code'}
+                    {unusedCodesCount > 0 ? 'Auto Generate' : 'Generate Code'}
                   </SecondaryButton>
+                </div>
+              )}
+
+              <form onSubmit={handleSetCustomCode} className="umrn-stack-sm" style={{ paddingTop: 4 }}>
+                <div className="umrn-row umrn-wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
+                  <div style={{ flex: '1 1 min(200px, 100%)' }}>
+                    <TextInput
+                      id="custom-recovery-code"
+                      label="Set Your Own Easy Code / Number"
+                      placeholder="e.g. 2580 or RAVI24"
+                      value={customCodeInput}
+                      maxLength={16}
+                      onChange={(e) =>
+                        setCustomCodeInput(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))
+                      }
+                    />
+                  </div>
+                  <PrimaryButton
+                    type="submit"
+                    size="sm"
+                    loading={codesBusy}
+                    disabled={customCodeInput.trim().replace(/-/g, '').length < 4}
+                  >
+                    Set Code
+                  </PrimaryButton>
+                </div>
+              </form>
+
+              {customCodeStatus && (
+                <div
+                  role="status"
+                  style={{
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--status-success-bg)',
+                    color: 'var(--status-success)',
+                  }}
+                >
+                  {customCodeStatus}
                 </div>
               )}
 

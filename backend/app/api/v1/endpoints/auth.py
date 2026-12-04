@@ -20,6 +20,7 @@ from app.schemas.auth import (
     LogoutRequest,
     RecoveryCodesIssuedResponse,
     RefreshTokenRequest,
+    SetCustomRecoveryCodeRequest,
     TokenPairResponse,
 )
 from app.services.auth_service import AuthService
@@ -104,6 +105,19 @@ def issue_recovery_codes(
 ):
     codes = AuthService(db).generate_user_recovery_codes(auth.user.id)
     return RecoveryCodesIssuedResponse(codes=codes)
+
+
+@router.post("/recovery-codes/custom", response_model=RecoveryCodesIssuedResponse)
+def set_custom_recovery_code(
+    req: SetCustomRecoveryCodeRequest,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    codes = AuthService(db).set_custom_recovery_code(auth.user.id, req.code)
+    return RecoveryCodesIssuedResponse(
+        codes=codes,
+        warning="Remember this custom recovery code or PIN to log in from any other mobile anytime.",
+    )
 
 
 @router.get("/recovery-codes/status")

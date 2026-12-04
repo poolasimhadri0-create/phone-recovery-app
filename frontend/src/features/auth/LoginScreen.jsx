@@ -78,8 +78,8 @@ export function LoginScreen() {
       return;
     }
     const cleanCode = recoveryCode.trim().toUpperCase();
-    if (!/^[A-Z-]+$/.test(cleanCode)) {
-      setError('UMRN recovery code must contain only letters (e.g., UMRN-ABCD or ABCD).');
+    if (!/^[A-Z0-9-]+$/.test(cleanCode) || cleanCode.replace(/-/g, '').length < 4) {
+      setError('Enter your 4 to 16 character recovery code or PIN (e.g., 2580 or UMRN-ABCD).');
       return;
     }
 
@@ -253,14 +253,14 @@ export function LoginScreen() {
 
           {mode === 'recovery' && (
             <TextInput
-              label="4-Letter UMRN Recovery Code"
+              label="Recovery Code or Custom PIN"
               name="recoveryCode"
               required
-              placeholder="UMRN-ABCD or ABCD"
+              placeholder="e.g. 2580 or UMRN-ABCD"
               value={recoveryCode}
-              onChange={(e) => setRecoveryCode(e.target.value.toUpperCase().replace(/[^A-Z-]/g, ''))}
+              onChange={(e) => setRecoveryCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
               prefix={<KeyRound size={16} style={{ color: 'var(--text-muted)' }} aria-hidden="true" />}
-              hint="Enter your 4-letter UMRN code (e.g., UMRN-ABCD or ABCD) to sign in when your phone is lost."
+              hint="Enter the custom number/code (or generated UMRN code) you set to sign in easily on another mobile."
             />
           )}
 

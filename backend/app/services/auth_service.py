@@ -278,7 +278,7 @@ class AuthService:
             event_type="RECOVERY_CODES_ROTATED",
             severity="info",
             title="UMRN recovery code generated",
-            description="Your permanent letters-only UMRN recovery code was updated.",
+            description="Your permanent UMRN recovery code was updated.",
         )
         self.security_repo.add_audit_log(
             actor_id=user_id,
@@ -289,6 +289,33 @@ class AuthService:
         )
         self.db.commit()
         return plain_codes
+
+    def set_custom_recovery_code(self, user_id: str, custom_code: str) -> list[str]:
+        normalized = (custom_code or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9-]+", normalized) or len(normalized.replace("-", "")) < 4 or len(normalized) > 16:
+            raise ValidationError(
+                "Custom recovery code must be 4 to 16 characters using numbers and/or letters.",
+                code="INVALID_CUSTOM_RECOVERY_CODE",
+            )
+        hashed = [hash_secret_with_salt(normalized)]
+        self.users.replace_recovery_codes(user_id, hashed)
+        self.security_repo.add_security_event(
+            user_id=user_id,
+            device_id=None,
+            event_type="RECOVERY_CODES_ROTATED",
+            severity="info",
+            title="Custom UMRN recovery code set",
+            description="Your easy-to-remember custom UMRN recovery code is active.",
+        )
+        self.security_repo.add_audit_log(
+            actor_id=user_id,
+            actor_type="user",
+            action="RECOVERY_CODE_SET_CUSTOM",
+            resource=f"user:{user_id}",
+            outcome="success",
+        )
+        self.db.commit()
+        return [normalized]
 
     def recover_account(self, req: AccountRecoveryRequest) -> TokenPairResponse:
         if not req.phone_e164:
@@ -302,9 +329,9 @@ class AuthService:
             if not req.recovery_code:
                 raise ValidationError("recovery_code is required.")
             normalized_code = req.recovery_code.strip().upper()
-            if not re.fullmatch(r"[A-Z-]+", normalized_code):
+            if not re.fullmatch(r"[A-Z0-9-]+", normalized_code) or len(normalized_code.replace("-", "")) < 4:
                 raise AuthenticationError(
-                    "Invalid UMRN recovery code. Only letters (A-Z) are allowed.",
+                    "Invalid recovery code. Enter your saved 4 to 16 character UMRN code or PIN.",
                     code="INVALID_RECOVERY_CODE",
                 )
             candidates = [normalized_code]

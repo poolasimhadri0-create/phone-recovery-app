@@ -284,6 +284,12 @@ export const prodAuthRepository = {
     return apiClient.post(API_ENDPOINTS.AUTH_RECOVERY_CODES, {});
   },
 
+  async setCustomRecoveryCode(code) {
+    return apiClient.post(API_ENDPOINTS.AUTH_RECOVERY_CODES_CUSTOM, {
+      code: String(code || '').trim().toUpperCase(),
+    });
+  },
+
   async getRecoveryCodesStatus() {
     return apiClient.get(API_ENDPOINTS.AUTH_RECOVERY_CODES_STATUS);
   },

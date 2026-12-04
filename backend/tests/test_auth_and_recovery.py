@@ -107,6 +107,73 @@ def test_firebase_register_verify_refresh_logout_and_recovery_reuse_blocked(clie
     assert after_logout.status_code == 401
 
 
+def test_custom_recovery_code_pin_set_and_recover(client):
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"firebase_token": "firebase-token-user-a", "accepted_terms": True},
+    )
+    assert reg.status_code == 201
+    access_token = reg.json()["access_token"]
+
+    # Reject too-short or invalid symbol codes
+    short_resp = client.post(
+        "/api/v1/auth/recovery-codes/custom",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"code": "123"},
+    )
+    assert short_resp.status_code == 422
+
+    # User sets an easy-to-remember custom numeric PIN
+    custom_resp = client.post(
+        "/api/v1/auth/recovery-codes/custom",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"code": "258099"},
+    )
+    assert custom_resp.status_code == 200
+    assert custom_resp.json()["codes"] == ["258099"]
+
+    # Sign in from another mobile using registered phone + custom numeric PIN
+    rec = client.post(
+        "/api/v1/auth/recovery",
+        json={
+            "method": "recovery_code",
+            "phone_e164": "+919876543210",
+            "recovery_code": "258099",
+        },
+    )
+    assert rec.status_code == 200
+    assert rec.json()["access_token"]
+
+    # Update custom code to a mixed alphanumeric code; old PIN stops working
+    custom_resp2 = client.post(
+        "/api/v1/auth/recovery-codes/custom",
+        headers={"Authorization": f"Bearer {access_token}"},
+        json={"code": "ravi24"},
+    )
+    assert custom_resp2.status_code == 200
+    assert custom_resp2.json()["codes"] == ["RAVI24"]
+
+    old_pin_fail = client.post(
+        "/api/v1/auth/recovery",
+        json={
+            "method": "recovery_code",
+            "phone_e164": "+919876543210",
+            "recovery_code": "258099",
+        },
+    )
+    assert old_pin_fail.status_code == 401
+
+    rec2 = client.post(
+        "/api/v1/auth/recovery",
+        json={
+            "method": "recovery_code",
+            "phone_e164": "+919876543210",
+            "recovery_code": "ravi24",
+        },
+    )
+    assert rec2.status_code == 200
+
+
 def test_expired_jwt_token_and_openapi_schema(client):
     import jwt as pyjwt
     from datetime import datetime, timedelta, timezone

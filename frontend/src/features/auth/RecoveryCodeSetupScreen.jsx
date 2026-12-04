@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check, Copy, KeyRound, RefreshCw, ShieldAlert } from 'lucide-react';
-import { PrimaryButton, SecondaryButton } from '../../core/components';
+import { PrimaryButton, SecondaryButton, TextInput } from '../../core/components';
 import { getAuthRepository } from '../../data/repositories';
 import { useAuth } from './AuthContext';
 
@@ -14,6 +14,7 @@ export function RecoveryCodeSetupScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [copiedKey, setCopiedKey] = useState('');
+  const [customCode, setCustomCode] = useState('');
   const [showAll, setShowAll] = useState(false);
 
   const primaryCode = recoveryCodes[0] || '';
@@ -58,6 +59,26 @@ export function RecoveryCodeSetupScreen() {
       setRecoveryCodes(res?.codes || []);
     } catch (err) {
       setError(err?.message || 'Unable to regenerate recovery codes.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSetCustomCode = async (e) => {
+    e.preventDefault();
+    const cleaned = customCode.trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    if (cleaned.replace(/-/g, '').length < 4) {
+      setError('Enter at least 4 numbers or letters (e.g. 2580 or RAVI24).');
+      return;
+    }
+    setError('');
+    setLoading(true);
+    try {
+      const res = await getAuthRepository().setCustomRecoveryCode(cleaned);
+      setRecoveryCodes(res?.codes?.length ? res.codes : [cleaned]);
+      setCustomCode('');
+    } catch (err) {
+      setError(err?.message || 'Unable to save your custom code.');
     } finally {
       setLoading(false);
     }
@@ -207,6 +228,27 @@ export function RecoveryCodeSetupScreen() {
             {error}
           </div>
         )}
+
+        <form onSubmit={handleSetCustomCode} className="umrn-row umrn-wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
+          <div style={{ flex: '1 1 min(200px, 100%)' }}>
+            <TextInput
+              id="setup-custom-code"
+              label="Or Set Your Own Easy Code / Number"
+              placeholder="e.g. 2580 or RAVI24"
+              value={customCode}
+              maxLength={16}
+              onChange={(e) => setCustomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
+            />
+          </div>
+          <SecondaryButton
+            type="submit"
+            size="sm"
+            loading={loading}
+            disabled={customCode.trim().replace(/-/g, '').length < 4}
+          >
+            Set Custom Code
+          </SecondaryButton>
+        </form>
 
         <PrimaryButton
           fullWidth
