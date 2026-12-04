@@ -36,13 +36,13 @@ object LocationCaptureHelper {
     suspend fun getQuickCoordinates(context: Context): Location? {
         if (!hasLocationPermission(context)) return null
         val fusedClient = LocationServices.getFusedLocationProviderClient(context)
-        val cached = suspendCancellableCoroutine { cont ->
+        val cached: Location? = suspendCancellableCoroutine<Location?> { cont ->
             fusedClient.lastLocation
                 .addOnSuccessListener { cont.resume(it) }
                 .addOnFailureListener { cont.resume(null) }
         }
         return cached ?: withTimeoutOrNull(3_000L) {
-            suspendCancellableCoroutine { cont ->
+            suspendCancellableCoroutine<Location?> { cont ->
                 val cts = CancellationTokenSource()
                 cont.invokeOnCancellation { cts.cancel() }
                 fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
@@ -66,13 +66,13 @@ object LocationCaptureHelper {
 
         val fusedClient = LocationServices.getFusedLocationProviderClient(context)
         val location: Location? = if (preferFastLastKnown) {
-            val fastLoc = suspendCancellableCoroutine { cont ->
+            val fastLoc: Location? = suspendCancellableCoroutine<Location?> { cont ->
                 fusedClient.lastLocation
                     .addOnSuccessListener { cont.resume(it) }
                     .addOnFailureListener { cont.resume(null) }
             }
             fastLoc ?: withTimeoutOrNull(1800L) {
-                suspendCancellableCoroutine { cont ->
+                suspendCancellableCoroutine<Location?> { cont ->
                     val cts = CancellationTokenSource()
                     cont.invokeOnCancellation { cts.cancel() }
                     fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)

@@ -134,7 +134,7 @@ class UmrnBleMeshManager(private val context: Context) {
         if (!adapter.isEnabled || !hasAdvertisePermission()) return
 
         runCatching {
-            val advertiser = adapter.bluetoothLeAdvertiser ?: return
+            val advertiser = adapter.bluetoothLeAdvertiser ?: return@runCatching
             if (advertisingActive) {
                 advertiser.stopAdvertising(advertiseCallback)
                 advertisingActive = false
