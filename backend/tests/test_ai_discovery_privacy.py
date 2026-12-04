@@ -215,3 +215,20 @@ def test_human_ai_location_address_timing_and_notification_toggle(client, monkey
     assert "Hitech City Road, Madhapur, Hyderabad" in reply
     assert "IST" in reply
     assert "maps.google.com/?q=17.443500,78.377200" in reply
+
+    # Friendly English greeting & Telugu well-being replies
+    hi_resp = client.post(
+        "/api/v1/assistant/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "Hi", "device_id": device_id},
+    )
+    assert hi_resp.status_code == 200
+    assert "How can I help you" in hi_resp.json()["reply"]
+
+    telugu_resp = client.post(
+        "/api/v1/assistant/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "ela unnav", "device_id": device_id},
+    )
+    assert telugu_resp.status_code == 200
+    assert "Nenu chala bagunnanu" in telugu_resp.json()["reply"]

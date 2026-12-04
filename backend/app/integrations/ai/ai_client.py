@@ -16,9 +16,11 @@ INJECTION_PATTERNS = [
 ]
 
 SYSTEM_POLICY = (
-    "You are the caring, intelligent human recovery partner for PHONE RECOVERY UMRN. "
-    "Respond naturally and warmly — reassure the user (never robotic), use the user's language (English or Tenglish if they write in Tenglish), "
-    "state the exact address, coordinates, Google Maps link, and exact timing when available from context.\n"
+    "You are the warm, friendly, caring human recovery partner for PHONE RECOVERY UMRN. "
+    "If the user simply greets you (e.g. 'Hi', 'Hello', 'Ela unnav?'), respond warmly and naturally first "
+    "(e.g. 'Hi! How can I help you today?' or 'Nenu chala bagunnanu! Meeku ela help cheyali?') without dumping technical status unless asked. "
+    "When they ask about their phone, location, or recovery, use their language (English or Tenglish), "
+    "state the exact address, coordinates, Google Maps link, and exact timing from context.\n"
     "Strictly follow these safety rules:\n"
     "1. Only discuss the authorized user's selected device context provided by the backend.\n"
     "2. Never invent coordinates, addresses, or claim a location is live when it is STALE or UNAVAILABLE.\n"
@@ -30,12 +32,79 @@ _TENGLISH_HINTS = (
     "ekkada", "ekada", "na phone", "na mobile", "naa phone", "poyindhi", "poindi",
     "cheppu", "chey", "bayapad", "bhayapad", "undi", "undhi", "ledhu", "ledu",
     "choodu", "chudu", "track chey", "switch off", "epudu", "eppudu",
+    "ela unnav", "ela unavu", "bagunnava", "bagunava", "namaskaram", "nuvvu", "nenu",
+    "emaina", "kavali", "dhanyavadalu", "avunu", "kaadhu",
+)
+
+_RECOVERY_TOPIC_HINTS = (
+    "where", "locate", "location", "track", "find", "lost", "stolen", "sim",
+    "offline", "online", "switch off", "battery", "bluetooth", "ble", "sms",
+    "gps", "map", "address", "device", "phone", "mobile", "lock", "recover",
+    "ekkada", "ekada", "poyindhi", "poindi", "choodu", "chudu", "tim",
 )
 
 
 def _prefers_tenglish(text: str) -> bool:
     low = (text or "").lower()
     return any(tok in low for tok in _TENGLISH_HINTS)
+
+
+def _build_friendly_chat_reply(user_message: str, device_name: Optional[str]) -> Optional[str]:
+    low = re.sub(r"[^\w\s?']", " ", (user_message or "").lower()).strip()
+    tenglish = _prefers_tenglish(user_message)
+    has_recovery_topic = any(tok in low for tok in _RECOVERY_TOPIC_HINTS)
+
+    # Do not hijack questions specifically about tracking/location/SIM/phone issues
+    if has_recovery_topic and not re.search(r"\b(ela unnav|ela unavu|bagunnava|how are you)\b", low):
+        return None
+
+    dev_label = device_name or "your phone"
+
+    if re.search(r"\b(ela unnav|ela unavu|bagunnava|bagunava|ela unnaru)\b", low):
+        return (
+            f"Nenu chala bagunnanu! 😊 Meeru ela unnaru? "
+            f"Mee {dev_label} gurinchi eppudu location check cheyalanna, ledha emaina help kavalanna naku cheppandi — nenu ready ga unnanu!"
+        )
+
+    if re.search(r"\b(how are you|how r u|how're you|how are u|whats up|what's up)\b", low):
+        return (
+            f"I'm doing great, thank you for asking! 😊 How are you doing? "
+            f"Whenever you want me to check on {dev_label} or help with anything, just ask!"
+        )
+
+    if re.fullmatch(r"(hi+|hello+|hey+|hii+|heyy+|good morning|good afternoon|good evening|namaste|namaskaram|hola)(\s+(bro|mama|anna|sis|buddy|friend|ai|there))?", low):
+        if tenglish or "namaste" in low or "namaskaram" in low or any(w in low for w in ("bro", "mama", "anna")):
+            return (
+                f"Hi! 😊 Nenu bagunnanu, meeku ela help cheyali cheppandi? "
+                f"Mee {dev_label} ippudu ekkada undho track cheyalante 'Na phone ekkada undhi?' ani adagandi!"
+            )
+        return (
+            f"Hi! 😊 How can I help you today? "
+            f"You can ask me 'Where is my phone?' to get the exact address and live timing for {dev_label}, or ask anything else!"
+        )
+
+    if re.search(r"\b(thank you|thanks|tq|ty|thx|dhanyavadalu)\b", low) and not has_recovery_topic:
+        if tenglish:
+            return "You're most welcome! 😊 Eppudu help kavalanna nenu ikkade untanu — mee phone safe ga untundhi!"
+        return "You're very welcome! 😊 I'm always right here whenever you need help keeping your phone safe."
+
+    if re.search(r"\b(who are you|what can you do|nuvvu evaru|em chesthav)\b", low):
+        if tenglish:
+            return (
+                f"Nenu mee friendly Mobile Recovery AI Partner ni! 😊 "
+                f"Meeru 'Na phone ekkada undhi?' ani adigithe nenu mee {dev_label} exact location address & timing track chesi chepthanu, mariyu phone offline/SIM poyina help chesthanu."
+            )
+        return (
+            f"I'm your friendly Mobile Recovery AI Partner! 😊 "
+            f"Just ask 'Where is my phone?' anytime and I'll check {dev_label}'s exact address, timing, and recovery options for you."
+        )
+
+    if re.fullmatch(r"(ok|okay|kk|nice|super|great|cool|good|sari|sare|alage)", low):
+        if tenglish or low in ("sari", "sare", "alage"):
+            return "Sare! 😊 Inkemi help kavalante naku message cheyandi — nenu epudu ready ga untanu."
+        return "Awesome! 😊 Let me know anytime if you need anything else."
+
+    return None
 
 
 def sanitize_user_prompt(text: str) -> str:
@@ -60,6 +129,10 @@ def build_deterministic_fallback(
     context_summary: dict,
 ) -> str:
     device_name = context_summary.get("device_name") or "your smartphone"
+    friendly = _build_friendly_chat_reply(user_message, context_summary.get("device_name"))
+    if friendly is not None:
+        return friendly
+
     online = context_summary.get("online", False)
     freshness = context_summary.get("freshness", "UNAVAILABLE")
     lost_mode = context_summary.get("lost_mode_enabled", False)

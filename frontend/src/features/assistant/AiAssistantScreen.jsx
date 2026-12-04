@@ -13,11 +13,11 @@ import { getAssistantRepository, getDeviceRepository } from '../../data/reposito
 const CHAT_STORAGE_KEY = 'umrn_ai_assistant_history';
 
 const SUGGESTED_PROMPTS = [
+  'Hi',
+  'Ela unnav?',
   'Na phone ekkada undhi?',
   'Where is my lost phone?',
-  'What is the last known location?',
   'Why is my phone offline?',
-  'What should I do if my SIM is removed?',
 ];
 
 export function AiAssistantScreen() {
@@ -203,10 +203,10 @@ export function AiAssistantScreen() {
               </div>
               <div>
                 <h2 style={{ margin: '0 0 6px', fontSize: '1.1rem', fontWeight: 700 }}>
-                  How can I help recover your smartphone?
+                  Hi! How can I help you today?
                 </h2>
                 <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                  Ask a question below. Messages are processed by the UMRN AI Recovery backend API.
+                  Chat naturally like a friend in English or Tenglish — say &ldquo;Hi&rdquo;, &ldquo;Ela unnav?&rdquo;, or ask &ldquo;Na phone ekkada undhi?&rdquo;.
                 </p>
               </div>
             </div>
