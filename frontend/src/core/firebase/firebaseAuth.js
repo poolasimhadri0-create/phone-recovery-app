@@ -1,5 +1,3 @@
-import { initializeApp, getApps } from 'firebase/app';
-import { getAuth, RecaptchaVerifier, signInWithPhoneNumber } from 'firebase/auth';
 import { envConfig } from '../config/env';
 
 let confirmationHolder = null;
@@ -10,13 +8,19 @@ export function isFirebaseWebConfigured() {
   return Boolean(cfg.apiKey && cfg.authDomain && cfg.projectId && cfg.appId);
 }
 
-function getFirebaseAuthInstance() {
+async function loadFirebaseAuthSdk() {
   const cfg = envConfig.firebaseConfig;
   if (!isFirebaseWebConfigured()) {
     throw new Error('Firebase Web configuration is missing in frontend/.env.');
   }
+  const [{ initializeApp, getApps }, { getAuth, RecaptchaVerifier, signInWithPhoneNumber }] =
+    await Promise.all([import('firebase/app'), import('firebase/auth')]);
   const app = getApps().length ? getApps()[0] : initializeApp(cfg);
-  return getAuth(app);
+  return {
+    auth: getAuth(app),
+    RecaptchaVerifier,
+    signInWithPhoneNumber,
+  };
 }
 
 export function clearRecaptchaVerifier(containerId = 'recaptcha-container') {
@@ -71,7 +75,7 @@ function mapFirebaseError(err) {
 }
 
 export async function sendFirebasePhoneOtp(phoneE164, containerId = 'recaptcha-container') {
-  const auth = getFirebaseAuthInstance();
+  const { auth, RecaptchaVerifier, signInWithPhoneNumber } = await loadFirebaseAuthSdk();
   clearRecaptchaVerifier(containerId);
 
   const host = document.getElementById(containerId);

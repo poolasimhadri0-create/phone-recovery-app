@@ -45,13 +45,45 @@ import { formatRelativeTime } from '../../data/models/umrnModels';
 import { getAuthRepository, getDeviceRepository, getSecurityRepository } from '../../data/repositories';
 import { useAuth } from '../auth/AuthContext';
 
+const DASH_CACHE_PREFIX = 'umrn_dash_cache_v1_';
+
+function readDashboardCache(phoneKey) {
+  try {
+    if (!phoneKey) return null;
+    const raw = localStorage.getItem(`${DASH_CACHE_PREFIX}${phoneKey}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed?.devices)) return null;
+    return {
+      devices: parsed.devices,
+      events: Array.isArray(parsed.events) ? parsed.events : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeDashboardCache(phoneKey, devices, events) {
+  try {
+    if (!phoneKey) return;
+    localStorage.setItem(
+      `${DASH_CACHE_PREFIX}${phoneKey}`,
+      JSON.stringify({ devices, events, savedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function HomeDashboardScreen() {
   const navigate = useNavigate();
   const { user, recoveryCodes, setRecoveryCodes } = useAuth();
+  const cacheKey = user?.phone || user?.phone_e164 || '';
+  const initialCache = readDashboardCache(cacheKey);
 
-  const [devices, setDevices] = useState([]);
-  const [events, setEvents] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [devices, setDevices] = useState(() => initialCache?.devices || []);
+  const [events, setEvents] = useState(() => initialCache?.events || []);
+  const [loading, setLoading] = useState(() => !initialCache);
   const [error, setError] = useState('');
   const [unusedCodesCount, setUnusedCodesCount] = useState(() => user?.unusedRecoveryCodesCount ?? null);
   const [codesBusy, setCodesBusy] = useState(false);
@@ -61,14 +93,20 @@ export function HomeDashboardScreen() {
   const [monitorBusy, setMonitorBusy] = useState(false);
   const [monitorNotice, setMonitorNotice] = useState('');
   const [showPowerOffGuide, setShowPowerOffGuide] = useState(false);
-  const [smsDeviceId, setSmsDeviceId] = useState('');
-  const [smsTrustedPhone, setSmsTrustedPhone] = useState('');
-  const [smsKeyword, setSmsKeyword] = useState('UMRN LOCATE');
+  const [smsDeviceId, setSmsDeviceId] = useState(() => initialCache?.devices?.[0]?.deviceId || '');
+  const [smsTrustedPhone, setSmsTrustedPhone] = useState(
+    () => initialCache?.devices?.[0]?.offlineSmsContactPhone || ''
+  );
+  const [smsKeyword, setSmsKeyword] = useState(
+    () => initialCache?.devices?.[0]?.offlineSmsKeyword || 'UMRN LOCATE'
+  );
   const [smsSaving, setSmsSaving] = useState(false);
   const [smsFeedback, setSmsFeedback] = useState({ type: '', text: '' });
 
-  const loadDashboard = useCallback(async () => {
-    setLoading(true);
+  const loadDashboard = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) {
+      setLoading((prev) => (devices.length === 0 ? true : prev));
+    }
     setError('');
     try {
       const [deviceList, securityEvents] = await Promise.all([
@@ -77,6 +115,7 @@ export function HomeDashboardScreen() {
       ]);
       setDevices(deviceList);
       setEvents(securityEvents);
+      writeDashboardCache(cacheKey, deviceList, securityEvents);
       if (deviceList.length > 0) {
         const localIdsList = getLocallyEnrolledDeviceIds();
         const preferred =
@@ -91,15 +130,18 @@ export function HomeDashboardScreen() {
         });
       }
     } catch (err) {
-      setError(err?.message || 'Could not load your protection summary.');
+      if (devices.length === 0) {
+        setError(err?.message || 'Could not load your protection summary.');
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [cacheKey, devices.length]);
 
   useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
+    loadDashboard({ silent: Boolean(initialCache) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cacheKey]);
 
   useEffect(() => {
     if (recoveryCodes.length > 0) {
@@ -107,30 +149,34 @@ export function HomeDashboardScreen() {
       return;
     }
     let active = true;
-    getAuthRepository()
-      .getRecoveryCodesStatus()
-      .then(async (statusRes) => {
-        if (!active) return;
-        const count = Number(statusRes?.unused_count ?? 0);
-        setUnusedCodesCount(count);
-        if (count === 0) {
-          setCodesBusy(true);
-          try {
-            const issued = await getAuthRepository().issueRecoveryCodes();
-            if (active && issued?.codes?.length) {
-              setRecoveryCodes(issued.codes);
-              setUnusedCodesCount(issued.codes.length);
+    const isTestEnv = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
+    const timer = window.setTimeout(() => {
+      getAuthRepository()
+        .getRecoveryCodesStatus()
+        .then(async (statusRes) => {
+          if (!active) return;
+          const count = Number(statusRes?.unused_count ?? 0);
+          setUnusedCodesCount(count);
+          if (count === 0) {
+            setCodesBusy(true);
+            try {
+              const issued = await getAuthRepository().issueRecoveryCodes();
+              if (active && issued?.codes?.length) {
+                setRecoveryCodes(issued.codes);
+                setUnusedCodesCount(issued.codes.length);
+              }
+            } catch (err) {
+              if (active) setCodesError(err?.message || 'Unable to generate recovery code.');
+            } finally {
+              if (active) setCodesBusy(false);
             }
-          } catch (err) {
-            if (active) setCodesError(err?.message || 'Unable to generate recovery code.');
-          } finally {
-            if (active) setCodesBusy(false);
           }
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
+    }, isTestEnv ? 0 : 400);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [recoveryCodes.length, setRecoveryCodes]);
 
@@ -343,7 +389,7 @@ export function HomeDashboardScreen() {
         ) : (
           <>
             {/* 4-Up Telemetry Bento Grid */}
-            <ScrollReveal delayMs={40}>
+            <ScrollReveal delayMs={0}>
             <section className="umrn-dash-kpis" aria-label="Device status metrics">
               <div className="umrn-dash-kpi">
                 <div className="umrn-dash-kpi__icon" style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
@@ -386,7 +432,7 @@ export function HomeDashboardScreen() {
             </ScrollReveal>
 
             {/* Quick Track Protected Phones */}
-            <ScrollReveal delayMs={90}>
+            <ScrollReveal delayMs={35}>
             <section className="umrn-stack-sm" aria-label="Your Protected Phones">
               <div className="umrn-section-header" style={{ marginBottom: 0 }}>
                 <h2 className="umrn-section-title">Your Protected Phones</h2>
@@ -460,7 +506,7 @@ export function HomeDashboardScreen() {
             </ScrollReveal>
 
             {/* Switch-Off & Anti-Theft Shield */}
-            <ScrollReveal delayMs={140}>
+            <ScrollReveal delayMs={65}>
             <section className="umrn-dash-shield umrn-stack-sm" aria-label="Switch-Off & Anti-Theft Protection">
               <div className="umrn-row-between umrn-wrap">
                 <div className="umrn-row" style={{ gap: 8 }}>
@@ -539,7 +585,7 @@ export function HomeDashboardScreen() {
 
             {/* Offline SMS Locate Card (Works when Data, Wi-Fi & Bluetooth are OFF) */}
             {devices.length > 0 && (
-              <ScrollReveal delayMs={180}>
+              <ScrollReveal delayMs={90}>
               <section className="umrn-card umrn-stack-sm" aria-label="Offline SMS Locate Setup">
                 <div className="umrn-row-between umrn-wrap" style={{ gap: 8 }}>
                   <div className="umrn-row" style={{ gap: 8 }}>
@@ -656,7 +702,7 @@ export function HomeDashboardScreen() {
             )}
 
             {/* Compact Emergency UMRN Recovery Code Vault */}
-            <ScrollReveal delayMs={210}>
+            <ScrollReveal delayMs={110}>
             <section className="umrn-dash-vault umrn-stack-sm" aria-label="Emergency Recovery Code">
               <div className="umrn-row-between umrn-wrap" style={{ gap: 8 }}>
                 <div className="umrn-row" style={{ gap: 8 }}>
@@ -781,7 +827,7 @@ export function HomeDashboardScreen() {
             </ScrollReveal>
 
             {/* AI Assistant Shortcut */}
-            <ScrollReveal delayMs={240}>
+            <ScrollReveal delayMs={130}>
             <section
               className="umrn-card umrn-touch-card umrn-row-between"
               style={{ cursor: 'pointer', padding: '14px 18px' }}
@@ -818,7 +864,7 @@ export function HomeDashboardScreen() {
             </ScrollReveal>
 
             {/* Security Alerts & Recent Activity */}
-            <ScrollReveal delayMs={270}>
+            <ScrollReveal delayMs={150}>
             <section>
               <div className="umrn-section-header">
                 <h2 className="umrn-section-title">Security Alerts &amp; Activity</h2>

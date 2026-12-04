@@ -23,6 +23,13 @@ export function ScrollReveal({
       return undefined;
     }
 
+    // Immediate visible check if already within initial viewport so Dashboard never waits
+    const rect = node.getBoundingClientRect?.();
+    if (rect && rect.top <= window.innerHeight + 80) {
+      setVisible(true);
+      return undefined;
+    }
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -33,12 +40,11 @@ export function ScrollReveal({
           }
         }
       },
-      { threshold: 0.06, rootMargin: '0px 0px -16px 0px' }
+      { threshold: 0.02, rootMargin: '0px 0px 40px 0px' }
     );
 
     observer.observe(node);
-    // Safety reveal timer so content never remains hidden on fast momentum scroll
-    const safetyTimer = window.setTimeout(() => setVisible(true), 700);
+    const safetyTimer = window.setTimeout(() => setVisible(true), 220);
     return () => {
       window.clearTimeout(safetyTimer);
       observer.disconnect();

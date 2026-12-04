@@ -96,6 +96,9 @@ export const tokenManager = {
       localStorage.removeItem(ACCESS_TOKEN_KEY);
       localStorage.removeItem(REFRESH_TOKEN_KEY);
       localStorage.removeItem(USER_SESSION_KEY);
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith('umrn_dash_cache_')) localStorage.removeItem(k);
+      });
     } catch {
       // Ignore storage failures
     }

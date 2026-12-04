@@ -99,51 +99,60 @@ export function AppShell({ title = 'Mobile Recovery', subtitle, showBack = false
       await uploadFreshLocationForIds(validIds);
     };
 
-    pingLocalDevices();
+    const isTestMode = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
+    const startDelay = isTestMode ? 0 : 700;
+    const initTimer = setTimeout(() => {
+      if (!active) return;
+      pingLocalDevices();
+    }, startDelay);
     const intervalId = setInterval(pingLocalDevices, 45_000);
 
     // Maintain a live browser WebSocket command channel ONLY for devices owned by current user
-    const isTestMode = typeof import.meta !== 'undefined' && import.meta.env?.MODE === 'test';
     const token = tokenManager.getAccessToken();
-    if (!isTestMode && typeof WebSocket === 'function' && token) {
-      resolveOwnedLocalIds().then((targetIds) => {
-        if (!active || targetIds.length === 0) return;
-        targetIds.forEach((deviceId) => {
-          try {
-            const wsUrl = `${envConfig.wsBaseUrl}/api/v1/devices/${encodeURIComponent(
-              deviceId
-            )}/live-ws?token=${encodeURIComponent(token)}`;
-            const ws = new WebSocket(wsUrl);
-            sockets.push(ws);
-            const pingId = setInterval(() => {
-              if (ws.readyState === WebSocket.OPEN) {
-                try {
-                  ws.send(JSON.stringify({ type: 'ping' }));
-                } catch {
-                  // Ignore WS send error
-                }
-              }
-            }, 25_000);
-            pingTimers.push(pingId);
-            ws.onmessage = (event) => {
+    const wsTimer = !isTestMode && typeof WebSocket === 'function' && token
+      ? setTimeout(() => {
+          if (!active) return;
+          resolveOwnedLocalIds().then((targetIds) => {
+            if (!active || targetIds.length === 0) return;
+            targetIds.forEach((deviceId) => {
               try {
-                const data = JSON.parse(event.data);
-                if (data?.action === 'LOCATE_NOW' || data?.action === 'LOST_MODE_ENABLED') {
-                  uploadFreshLocationForIds([deviceId]);
-                }
+                const wsUrl = `${envConfig.wsBaseUrl}/api/v1/devices/${encodeURIComponent(
+                  deviceId
+                )}/live-ws?token=${encodeURIComponent(token)}`;
+                const ws = new WebSocket(wsUrl);
+                sockets.push(ws);
+                const pingId = setInterval(() => {
+                  if (ws.readyState === WebSocket.OPEN) {
+                    try {
+                      ws.send(JSON.stringify({ type: 'ping' }));
+                    } catch {
+                      // Ignore WS send error
+                    }
+                  }
+                }, 25_000);
+                pingTimers.push(pingId);
+                ws.onmessage = (event) => {
+                  try {
+                    const data = JSON.parse(event.data);
+                    if (data?.action === 'LOCATE_NOW' || data?.action === 'LOST_MODE_ENABLED') {
+                      uploadFreshLocationForIds([deviceId]);
+                    }
+                  } catch {
+                    // Ignore malformed WS message
+                  }
+                };
               } catch {
-                // Ignore malformed WS message
+                // Fallback to periodic heartbeat polling
               }
-            };
-          } catch {
-            // Fallback to periodic heartbeat polling
-          }
-        });
-      });
-    }
+            });
+          });
+        }, 700)
+      : null;
 
     return () => {
       active = false;
+      clearTimeout(initTimer);
+      if (wsTimer) clearTimeout(wsTimer);
       clearInterval(intervalId);
       pingTimers.forEach((id) => clearInterval(id));
       sockets.forEach((ws) => {
