@@ -40,6 +40,9 @@ export const prodDeviceRepository = {
     try {
       if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.onDeviceEnrolled) {
         window.UmrnAndroidBridge.onDeviceEnrolled(normalized.deviceId);
+        if (normalized.bleBeaconId && window.UmrnAndroidBridge?.setBleBeaconId) {
+          window.UmrnAndroidBridge.setBleBeaconId(normalized.bleBeaconId);
+        }
       }
     } catch {
       // Ignore bridge error outside Android WebView
@@ -97,6 +100,9 @@ export const prodDeviceRepository = {
     try {
       if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.onDeviceEnrolled) {
         window.UmrnAndroidBridge.onDeviceEnrolled(normalized.deviceId);
+        if (normalized.bleBeaconId && window.UmrnAndroidBridge?.setBleBeaconId) {
+          window.UmrnAndroidBridge.setBleBeaconId(normalized.bleBeaconId);
+        }
       }
     } catch {
       // Ignore bridge error outside Android WebView
@@ -211,5 +217,14 @@ export const prodDeviceRepository = {
   async cancelLostMode(deviceId) {
     const payload = await apiClient.post(API_ENDPOINTS.DEVICE_CANCEL_LOST_MODE(deviceId), {});
     return normalizeDevice(payload?.device || payload);
+  },
+
+  async getOfflineDiscoveryReports(deviceId, ephemeralIdentifier = null) {
+    const base = API_ENDPOINTS.DISCOVERY_DEVICE_REPORTS(deviceId);
+    const url = ephemeralIdentifier
+      ? `${base}?ephemeral_identifier=${encodeURIComponent(ephemeralIdentifier)}`
+      : base;
+    const payload = await apiClient.get(url);
+    return Array.isArray(payload?.reports) ? payload.reports : [];
   },
 };

@@ -33,6 +33,17 @@ def generate_device_public_id() -> str:
     return f"UMRN-DEV-{secrets.token_hex(4).upper()}"
 
 
+def compute_device_ble_beacon_id(device_id: str) -> str:
+    """Derive deterministic 12-byte HMAC BLE beacon tag (`umrnble-<24hex>`) for offline crowd discovery."""
+    settings = get_settings()
+    digest = hmac.new(
+        settings.jwt_secret_key.encode("utf-8"),
+        f"umrn_ble_v1:{device_id}".encode("utf-8"),
+        hashlib.sha256,
+    ).digest()[:12]
+    return f"umrnble-{digest.hex()}"
+
+
 def generate_recovery_codes(count: int = 1) -> list[str]:
     """Generate human-readable cryptographically random 4-letter UMRN recovery codes."""
     codes = []

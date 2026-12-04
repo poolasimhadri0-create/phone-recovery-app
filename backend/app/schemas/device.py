@@ -91,6 +91,7 @@ class DeviceResponse(BaseModel):
     battery_permitted: bool
     battery_level: Optional[int] = None
     last_location: Optional[LocationSnapshotResponse] = None
+    ble_beacon_id: Optional[str] = None
     locate_pending: bool = False
     pending_command: Optional[str] = None
     created_at: datetime

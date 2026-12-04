@@ -117,6 +117,7 @@ data class DeviceDto(
     @SerializedName("location_permitted") val locationPermitted: Boolean,
     @SerializedName("last_seen_at") val lastSeenAt: String?,
     @SerializedName("last_location") val lastLocation: LocationSnapshotDto?,
+    @SerializedName("ble_beacon_id") val bleBeaconId: String? = null,
     @SerializedName("locate_pending") val locatePending: Boolean = false,
     @SerializedName("pending_command") val pendingCommand: String? = null
 )
@@ -162,6 +163,17 @@ data class RegisterFcmTokenRequest(
     @SerializedName("fcm_token") val fcmToken: String,
     @SerializedName("device_id") val deviceId: String?,
     val platform: String = "android"
+)
+
+data class OfflineDiscoveryIngestRequestDto(
+    @SerializedName("ephemeral_identifier") val ephemeralIdentifier: String,
+    @SerializedName("reporter_pseudonym") val reporterPseudonym: String,
+    @SerializedName("report_nonce") val reportNonce: String,
+    @SerializedName("encrypted_payload") val encryptedPayload: String,
+    @SerializedName("integrity_mac") val integrityMac: String,
+    @SerializedName("approx_latitude") val approxLatitude: Double?,
+    @SerializedName("approx_longitude") val approxLongitude: Double?,
+    @SerializedName("observed_at") val observedAt: String
 )
 
 data class AssistantChatRequest(

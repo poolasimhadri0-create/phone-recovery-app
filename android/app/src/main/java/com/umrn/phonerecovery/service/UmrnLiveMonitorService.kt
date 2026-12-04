@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothAdapter
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -47,7 +48,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 class UmrnLiveMonitorService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wsClient by lazy { ApiClient.createWebSocketClient() }
+    private val bleMesh by lazy { UmrnBleMeshManager(applicationContext) }
     private var monitorLoopJob: Job? = null
+    private var bleScanLoopJob: Job? = null
     @Volatile
     private var activeWebSocket: WebSocket? = null
     private val uploadInFlight = AtomicBoolean(false)
@@ -87,6 +90,14 @@ class UmrnLiveMonitorService : Service() {
                         }
                     }
                 }
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+                    if (state == BluetoothAdapter.STATE_ON) {
+                        bleMesh.startAdvertising(app.sessionStore.getBleBeaconId())
+                    } else if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
+                        bleMesh.stopAdvertising()
+                    }
+                }
             }
         }
     }
@@ -106,6 +117,7 @@ class UmrnLiveMonitorService : Service() {
             addAction("com.htc.intent.action.QUICKBOOT_POWEROFF")
             addAction(Intent.ACTION_BATTERY_LOW)
             addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
         }
         runCatching {
             ContextCompat.registerReceiver(this, powerAndBatteryReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
@@ -157,6 +169,19 @@ class UmrnLiveMonitorService : Service() {
         if (monitorLoopJob?.isActive != true) {
             monitorLoopJob = serviceScope.launch {
                 runCatching {
+                    val existingBeacon = app.sessionStore.getBleBeaconId()
+                    val beaconId = if (!existingBeacon.isNullOrBlank()) {
+                        existingBeacon
+                    } else {
+                        val fetched = app.apiService.getDevice(deviceId).bleBeaconId
+                        if (!fetched.isNullOrBlank()) {
+                            app.sessionStore.saveBleBeaconId(fetched)
+                        }
+                        fetched
+                    }
+                    bleMesh.startAdvertising(beaconId)
+                }
+                runCatching {
                     LocationCaptureHelper.captureAndUploadSignedLocation(
                         context = applicationContext,
                         sessionStore = app.sessionStore,
@@ -165,6 +190,18 @@ class UmrnLiveMonitorService : Service() {
                     )
                 }
                 maintainLiveChannel(app)
+            }
+        }
+
+        if (bleScanLoopJob?.isActive != true) {
+            bleScanLoopJob = serviceScope.launch {
+                delay(8_000L)
+                while (isActive) {
+                    runCatching {
+                        bleMesh.scanOnceAndReport(app, serviceScope)
+                    }
+                    delay(120_000L)
+                }
             }
         }
         return START_STICKY
@@ -288,6 +325,9 @@ class UmrnLiveMonitorService : Service() {
             runCatching { cm?.unregisterNetworkCallback(cb) }
         }
         networkCallback = null
+        bleScanLoopJob?.cancel()
+        bleMesh.stopScanning()
+        bleMesh.stopAdvertising()
         runCatching { activeWebSocket?.close(1000, "Service stopped") }
         activeWebSocket = null
         monitorLoopJob?.cancel()

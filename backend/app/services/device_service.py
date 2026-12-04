@@ -5,7 +5,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import AuthorizationError, ConflictError, NotFoundError
-from app.core.security import ensure_utc, generate_device_public_id, utc_now
+from app.core.security import (
+    compute_device_ble_beacon_id,
+    ensure_utc,
+    generate_device_public_id,
+    utc_now,
+)
 from app.models.device import Device
 from app.repositories.device_repository import DeviceRepository
 from app.repositories.security_repository import SecurityRepository
@@ -79,6 +84,7 @@ def serialize_device(device: Device) -> DeviceResponse:
         battery_permitted=device.battery_permitted,
         battery_level=device.last_battery_level if device.battery_permitted else None,
         last_location=serialize_location_snapshot(device, device.latest_location),
+        ble_beacon_id=compute_device_ble_beacon_id(device.device_id),
         created_at=ensure_utc(device.created_at),
         updated_at=ensure_utc(device.updated_at),
     )

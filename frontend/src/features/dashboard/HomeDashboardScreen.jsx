@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Activity,
   BatteryCharging,
+  Bluetooth,
   Bot,
   Check,
   ChevronRight,
@@ -423,6 +424,16 @@ export function HomeDashboardScreen() {
                     <div style={{ fontWeight: 700 }}>Auto-Upload on Power On</div>
                     <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
                       Restarts tracking automatically on reboot or whenever network/SIM reconnects.
+                    </div>
+                  </div>
+                </div>
+
+                <div className="umrn-shield-chip" style={{ gridColumn: '1 / -1' }}>
+                  <Bluetooth size={16} style={{ color: 'var(--color-primary)', flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <div style={{ fontWeight: 700 }}>Bluetooth Crowd Discovery (Net Off Backup)</div>
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                      Broadcasts an encrypted 12-byte BLE beacon when Bluetooth is ON so nearby Mobile Recovery phones can spot and report your offline phone.
                     </div>
                   </div>
                 </div>

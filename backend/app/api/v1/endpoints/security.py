@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Depends, status
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -39,7 +41,7 @@ def ingest_offline_discovery_report(
 @discovery_router.get("/devices/{device_id}")
 def list_device_discovery_reports(
     device_id: str,
-    ephemeral_identifier: str,
+    ephemeral_identifier: Optional[str] = Query(default=None),
     auth: AuthContext = Depends(get_current_auth),
     db: Session = Depends(get_db),
 ):

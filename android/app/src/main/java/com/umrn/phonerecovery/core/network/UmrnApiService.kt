@@ -95,6 +95,9 @@ interface UmrnApiService {
     @POST("api/v1/notifications/register-token")
     suspend fun registerFcmToken(@Body body: RegisterFcmTokenRequest): Response<Unit>
 
+    @POST("api/v1/discovery/reports")
+    suspend fun submitOfflineDiscoveryReport(@Body body: OfflineDiscoveryIngestRequestDto): Response<Unit>
+
     @POST("api/v1/assistant/chat")
     suspend fun assistantChat(@Body body: AssistantChatRequest): AssistantChatResponse
 

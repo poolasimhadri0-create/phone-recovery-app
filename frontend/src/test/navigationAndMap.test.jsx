@@ -240,4 +240,45 @@ describe('Navigation & Map States', () => {
       { timeout: 1500 }
     );
   });
+
+  it('displays Nearby Bluetooth Crowd Sighting on RecoverMapScreen when phone has no GPS report', async () => {
+    tokenManager.setSession({
+      accessToken: 'recovery-ble-token',
+      user: { name: 'Tester', phone: '+919390691063' },
+    });
+
+    const spy = vi.spyOn(repositories, 'getDeviceRepository').mockReturnValue({
+      listDevices: vi.fn().mockResolvedValue([
+        {
+          deviceId: 'UMRN-DEV-BLE1',
+          deviceName: 'OPPO F29',
+          online: false,
+          locationPermitted: true,
+          bleBeaconId: 'umrnble-0123456789abcdef00112233',
+          lastSeen: '2026-12-04T06:00:00Z',
+          lastLocation: null,
+        },
+      ]),
+      getLastLocation: vi.fn().mockResolvedValue(null),
+      getOfflineDiscoveryReports: vi.fn().mockResolvedValue([
+        {
+          id: 'ble-rep-1',
+          approx_latitude: 12.9716,
+          approx_longitude: 77.5946,
+          is_verified_report: false,
+          observed_at: new Date().toISOString(),
+        },
+      ]),
+    });
+
+    try {
+      renderWithRouter('/recover');
+      expect(await screen.findByText(/Bluetooth Crowd Sighting/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/12\.97160, 77\.59460/).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/Bluetooth Crowd Proximity/i).length).toBeGreaterThanOrEqual(1);
+    } finally {
+      spy.mockRestore();
+      tokenManager.clearSession();
+    }
+  });
 });

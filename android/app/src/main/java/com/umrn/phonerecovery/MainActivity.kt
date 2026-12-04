@@ -178,6 +178,13 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun setBleBeaconId(bleBeaconId: String?) {
+            if (bleBeaconId.isNullOrBlank()) return
+            val app = application as UmrnApplication
+            app.sessionStore.saveBleBeaconId(bleBeaconId)
+        }
+
+        @JavascriptInterface
         fun requestNativePermissions() {
             runOnUiThread {
                 requestAllRuntimePermissions()
@@ -214,6 +221,17 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(
+                Manifest.permission.BLUETOOTH_ADVERTISE,
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT
+            ).forEach { perm ->
+                if (ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED) {
+                    needed.add(perm)
+                }
+            }
         }
         if (needed.isNotEmpty()) {
             foregroundPermLauncher.launch(needed.toTypedArray())

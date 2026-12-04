@@ -33,6 +33,26 @@ object LocationCaptureHelper {
     }
 
     @Suppress("MissingPermission")
+    suspend fun getQuickCoordinates(context: Context): Location? {
+        if (!hasLocationPermission(context)) return null
+        val fusedClient = LocationServices.getFusedLocationProviderClient(context)
+        val cached = suspendCancellableCoroutine { cont ->
+            fusedClient.lastLocation
+                .addOnSuccessListener { cont.resume(it) }
+                .addOnFailureListener { cont.resume(null) }
+        }
+        return cached ?: withTimeoutOrNull(3_000L) {
+            suspendCancellableCoroutine { cont ->
+                val cts = CancellationTokenSource()
+                cont.invokeOnCancellation { cts.cancel() }
+                fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
+                    .addOnSuccessListener { cont.resume(it) }
+                    .addOnFailureListener { cont.resume(null) }
+            }
+        }
+    }
+
+    @Suppress("MissingPermission")
     suspend fun captureAndUploadSignedLocation(
         context: Context,
         sessionStore: SessionStore,

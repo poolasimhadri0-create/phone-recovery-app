@@ -68,6 +68,47 @@ def test_offline_discovery_unverified_and_privacy_deletion(client):
     assert report.status_code == 202
     assert report.json()["is_verified_report"] is False
 
+    # Enrolled device gets a deterministic 12-byte BLE beacon ID (`umrnble-<24hex>`)
+    _, ble_pub = generate_ed25519_pem_pair()
+    ble_dev = client.post(
+        "/api/v1/devices/enroll",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"device_name": "BLE Beacon Phone", "public_key": ble_pub},
+    )
+    assert ble_dev.status_code == 201
+    ble_device_id = ble_dev.json()["device_id"]
+    ble_beacon_id = ble_dev.json()["ble_beacon_id"]
+    assert ble_beacon_id.startswith("umrnble-")
+    assert len(ble_beacon_id) == 32  # umrnble- + 24 hex chars (12 bytes)
+
+    # Helper user B spots User A's offline phone over BLE and uploads unverified proximity report
+    token_b = _register_user(client, "firebase-token-user-b")
+    helper_spot = client.post(
+        "/api/v1/discovery/reports",
+        headers={"Authorization": f"Bearer {token_b}"},
+        json={
+            "ephemeral_identifier": ble_beacon_id,
+            "reporter_pseudonym": "helper-userb-01",
+            "report_nonce": "bt-nonce-helper-01",
+            "encrypted_payload": "ble-crowd-spot-encrypted-payload",
+            "integrity_mac": "sha256-mac-placeholder-1234",
+            "approx_latitude": 12.9716,
+            "approx_longitude": 77.5946,
+            "observed_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    assert helper_spot.status_code == 202
+
+    # Owner A queries discovery reports without needing to manually supply ephemeral_identifier
+    owner_reports = client.get(
+        f"/api/v1/discovery/devices/{ble_device_id}",
+        headers={"Authorization": f"Bearer {token_a}"},
+    )
+    assert owner_reports.status_code == 200
+    assert len(owner_reports.json()["reports"]) == 1
+    assert owner_reports.json()["reports"][0]["approx_latitude"] == 12.9716
+    assert owner_reports.json()["reports"][0]["is_verified_report"] is False
+
     # Duplicate discovery nonce rejected
     dup = client.post(
         "/api/v1/discovery/reports",

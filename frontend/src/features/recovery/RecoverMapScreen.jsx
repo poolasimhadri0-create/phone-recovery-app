@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  Bluetooth,
   Crosshair,
   ExternalLink,
   History,
@@ -41,8 +42,37 @@ export function RecoverMapScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [locating, setLocating] = useState(false);
   const [networkError, setNetworkError] = useState('');
+  const [bleCrowdSpot, setBleCrowdSpot] = useState(null);
   const locateRunRef = useRef(0);
   const mountedRef = useRef(true);
+
+  const fetchLatestBleSpot = useCallback(async (device) => {
+    if (!device?.deviceId) return null;
+    const repo = getDeviceRepository();
+    if (typeof repo.getOfflineDiscoveryReports !== 'function') return null;
+    const reports = await repo
+      .getOfflineDiscoveryReports(device.deviceId, device.bleBeaconId)
+      .catch(() => []);
+    const valid = reports.find(
+      (r) => typeof r?.approx_latitude === 'number' && typeof r?.approx_longitude === 'number'
+    );
+    if (!valid) return null;
+    return {
+      id: `ble-${valid.id || valid.observed_at}`,
+      latitude: valid.approx_latitude,
+      longitude: valid.approx_longitude,
+      accuracyMeters: 25,
+      timestamp: valid.observed_at,
+      serverReceivedAt: valid.observed_at,
+      source: 'Bluetooth Crowd Proximity (Unverified Helper Spot)',
+      provenanceTrust: 'unverified_crowd_ble',
+      signatureVerified: false,
+      freshness: LOCATION_FRESHNESS.RECENT,
+      is_live: false,
+      is_stale: false,
+      isBleCrowdEstimate: true,
+    };
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -64,10 +94,14 @@ export function RecoverMapScreen() {
       const target = list.find((d) => d.deviceId === selectedParam) || list[0];
       if (target) {
         setSelectedId(target.deviceId);
-        const lastLoc = await getDeviceRepository()
-          .getLastLocation(target.deviceId)
-          .catch(() => target.lastLocation || null);
-        setLocation(lastLoc);
+        const [lastLoc, bleSpot] = await Promise.all([
+          getDeviceRepository()
+            .getLastLocation(target.deviceId)
+            .catch(() => target.lastLocation || null),
+          fetchLatestBleSpot(target),
+        ]);
+        setBleCrowdSpot(bleSpot);
+        setLocation(lastLoc || bleSpot);
       }
     } catch (err) {
       setNetworkError(err?.message || 'Network failure while contacting UMRN location service.');
@@ -87,8 +121,13 @@ export function RecoverMapScreen() {
     setPermissionNotice('');
     setRefreshing(true);
     try {
-      const lastLoc = await getDeviceRepository().getLastLocation(deviceId);
-      setLocation(lastLoc);
+      const targetDev = devices.find((d) => d.deviceId === deviceId) || { deviceId };
+      const [lastLoc, bleSpot] = await Promise.all([
+        getDeviceRepository().getLastLocation(deviceId),
+        fetchLatestBleSpot(targetDev),
+      ]);
+      setBleCrowdSpot(bleSpot);
+      setLocation(lastLoc || bleSpot);
     } catch (err) {
       setNetworkError(err?.message || 'Unable to fetch location for selected device.');
     } finally {
@@ -101,8 +140,12 @@ export function RecoverMapScreen() {
     setRefreshing(true);
     setNetworkError('');
     try {
-      const fresh = await getDeviceRepository().getLastLocation(selectedDevice.deviceId);
-      setLocation(fresh);
+      const [fresh, bleSpot] = await Promise.all([
+        getDeviceRepository().getLastLocation(selectedDevice.deviceId),
+        fetchLatestBleSpot(selectedDevice),
+      ]);
+      setBleCrowdSpot(bleSpot);
+      setLocation(fresh || bleSpot);
     } catch (err) {
       setNetworkError(err?.message || 'Failed to refresh device location.');
     } finally {
@@ -258,7 +301,15 @@ export function RecoverMapScreen() {
       }
 
       if (!mountedRef.current || locateRunRef.current !== runId) return;
-      if (!initialLocation) {
+      const bleSpot = await fetchLatestBleSpot(selectedDevice);
+      if (!mountedRef.current || locateRunRef.current !== runId) return;
+      setBleCrowdSpot(bleSpot);
+      if (bleSpot && !initialLocation) {
+        setLocation(bleSpot);
+        setPermissionNotice(
+          `Spotted nearby via Bluetooth Crowd Network! Showing approximate proximity from a helper phone.`
+        );
+      } else if (!initialLocation) {
         setPermissionNotice(
           `No GPS report received from "${selectedDevice.deviceName}" yet. Open Mobile Recovery once on that phone and verify Location ("Allow all the time") and internet are ON.`
         );
@@ -413,6 +464,35 @@ export function RecoverMapScreen() {
               }}
             >
               {permissionNotice}
+            </div>
+          )}
+
+          {bleCrowdSpot && (
+            <div
+              className="umrn-row-between umrn-wrap"
+              style={{
+                padding: '10px 14px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--status-info-bg)',
+                border: '1px solid var(--status-info-border)',
+                color: 'var(--text-primary)',
+                fontSize: '0.82rem',
+                gap: 10,
+              }}
+            >
+              <div className="umrn-row" style={{ gap: 8, flex: '1 1 220px' }}>
+                <Bluetooth size={16} style={{ color: 'var(--color-primary)', flexShrink: 0 }} />
+                <span>
+                  <strong>Bluetooth Crowd Sighting ({formatRelativeTime(bleCrowdSpot.timestamp)}):</strong>{' '}
+                  Nearby offline proximity spotted ({bleCrowdSpot.latitude.toFixed(5)},{' '}
+                  {bleCrowdSpot.longitude.toFixed(5)}).
+                </span>
+              </div>
+              {location?.id !== bleCrowdSpot.id && (
+                <SecondaryButton size="sm" onClick={() => setLocation(bleCrowdSpot)}>
+                  Show BLE Spot on Map
+                </SecondaryButton>
+              )}
             </div>
           )}
 

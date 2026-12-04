@@ -115,6 +115,7 @@ export function normalizeDevice(raw) {
     batteryPermitted: raw.battery_permitted !== false,
     locationPermitted: raw.location_permitted !== false,
     lastLocation: lastLocation ? normalizeLocation(lastLocation) : null,
+    bleBeaconId: raw.ble_beacon_id || raw.bleBeaconId || null,
     locatePending: Boolean(raw.locate_pending ?? raw.locatePending),
     pendingCommand: raw.pending_command || raw.pendingCommand || null,
     securityHistory: Array.isArray(raw.security_history) ? raw.security_history : [],

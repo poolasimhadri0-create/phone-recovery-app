@@ -1,10 +1,16 @@
 from datetime import timedelta
+from typing import Optional
 
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import ReplayAttackError, ValidationError
 from app.core.rate_limit import rate_limiter
-from app.core.security import ensure_utc, hash_token_sha256, utc_now
+from app.core.security import (
+    compute_device_ble_beacon_id,
+    ensure_utc,
+    hash_token_sha256,
+    utc_now,
+)
 from app.models.ai_conversation import OfflineDiscoveryReport
 from app.repositories.security_repository import SecurityRepository
 from app.schemas.assistant_security import OfflineDiscoveryIngestRequest
@@ -61,10 +67,17 @@ class DiscoveryService:
             "note": "Stored as unverified proximity report. Requires participating hardware/app network and owner cryptographic decryption.",
         }
 
-    def list_reports_for_owner(self, *, owner_id: str, device_id: str, ephemeral_identifier: str) -> list[dict]:
+    def list_reports_for_owner(
+        self,
+        *,
+        owner_id: str,
+        device_id: str,
+        ephemeral_identifier: Optional[str] = None,
+    ) -> list[dict]:
         # Verify device ownership before querying proximity reports
-        self.device_service.get_owned_device_entity(owner_id=owner_id, device_id=device_id)
-        rows = self.security_repo.list_discovery_reports(ephemeral_identifier, utc_now())
+        device = self.device_service.get_owned_device_entity(owner_id=owner_id, device_id=device_id)
+        target_eid = (ephemeral_identifier or "").strip() or compute_device_ble_beacon_id(device.device_id)
+        rows = self.security_repo.list_discovery_reports(target_eid, utc_now())
         return [
             {
                 "id": r.id,

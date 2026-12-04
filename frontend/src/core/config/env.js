@@ -81,6 +81,7 @@ export const API_ENDPOINTS = {
 
   ASSISTANT_CHAT: '/api/v1/assistant/chat',
   SECURITY_EVENTS: '/api/v1/security/events',
+  DISCOVERY_DEVICE_REPORTS: (deviceId) => `/api/v1/discovery/devices/${encodeURIComponent(deviceId)}`,
   NOTIFICATIONS: '/api/v1/notifications',
   NOTIFICATIONS_REGISTER_TOKEN: '/api/v1/notifications/register-token',
 };
