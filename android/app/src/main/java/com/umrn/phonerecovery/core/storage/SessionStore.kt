@@ -26,6 +26,11 @@ class SessionStore(context: Context) {
     fun getBleBeaconId(): String? = prefs.getString(KEY_BLE_BEACON_ID, null)
     fun getSmsTrustedPhone(): String? = prefs.getString(KEY_SMS_TRUSTED_PHONE, null)
     fun getSmsKeyword(): String = prefs.getString(KEY_SMS_KEYWORD, null) ?: "UMRN LOCATE"
+    fun isLiveNotificationEnabled(): Boolean = prefs.getBoolean(KEY_LIVE_NOTIFICATION_ENABLED, false)
+
+    fun setLiveNotificationEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LIVE_NOTIFICATION_ENABLED, enabled).apply()
+    }
 
     fun saveSession(accessToken: String, refreshToken: String, phoneE164: String) {
         prefs.edit()
@@ -76,5 +81,6 @@ class SessionStore(context: Context) {
         private const val KEY_BLE_BEACON_ID = "ble_beacon_id"
         private const val KEY_SMS_TRUSTED_PHONE = "sms_trusted_phone"
         private const val KEY_SMS_KEYWORD = "sms_keyword"
+        private const val KEY_LIVE_NOTIFICATION_ENABLED = "live_notification_enabled"
     }
 }

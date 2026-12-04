@@ -161,7 +161,11 @@ class UmrnLiveMonitorService : Service() {
         val app = application as UmrnApplication
         val token = app.sessionStore.getAccessToken()
         val deviceId = app.sessionStore.getEnrolledDeviceId()
-        if (token.isNullOrBlank() || deviceId.isNullOrBlank() || !hasLocationPermission(this)) {
+        if (token.isNullOrBlank() ||
+            deviceId.isNullOrBlank() ||
+            !hasLocationPermission(this) ||
+            !app.sessionStore.isLiveNotificationEnabled()
+        ) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -343,11 +347,12 @@ class UmrnLiveMonitorService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Mobile Recovery Live Protection",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
-                description = "Keeps live Find My Phone location channel ready while location permission is enabled."
+                description = "Optional background channel when permanent notification alerts are turned ON."
                 setSound(null, null)
                 enableVibration(false)
+                setShowBadge(false)
             }
             manager.createNotificationChannel(channel)
         }
@@ -370,7 +375,9 @@ class UmrnLiveMonitorService : Service() {
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
             .build()
     }
 
@@ -392,6 +399,10 @@ class UmrnLiveMonitorService : Service() {
 
         fun startIfReady(context: Context) {
             val app = context.applicationContext as? UmrnApplication ?: return
+            if (!app.sessionStore.isLiveNotificationEnabled()) {
+                stop(context)
+                return
+            }
             if (app.sessionStore.getAccessToken().isNullOrBlank()) return
             if (app.sessionStore.getEnrolledDeviceId().isNullOrBlank()) return
             if (!hasLocationPermission(context)) return

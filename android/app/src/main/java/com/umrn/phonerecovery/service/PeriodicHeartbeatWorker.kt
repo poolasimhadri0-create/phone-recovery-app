@@ -23,13 +23,20 @@ class PeriodicHeartbeatWorker(
     override suspend fun doWork(): Result {
         val app = applicationContext as? UmrnApplication ?: return Result.success()
         if (app.sessionStore.getAccessToken().isNullOrBlank()) return Result.success()
-        if (app.sessionStore.getEnrolledDeviceId().isNullOrBlank()) return Result.success()
+        val deviceId = app.sessionStore.getEnrolledDeviceId()
+        if (deviceId.isNullOrBlank()) return Result.success()
+
+        // Silently check pending remote locate commands and upload fresh signed GPS with zero notification banner
+        val pendingReason = runCatching {
+            val hb = app.apiService.sendHeartbeat(deviceId)
+            if (hb.locatePending) hb.pendingCommand ?: "LOCATE_NOW" else null
+        }.getOrNull()
 
         val ok = LocationCaptureHelper.captureAndUploadSignedLocation(
             context = applicationContext,
             sessionStore = app.sessionStore,
             apiService = app.apiService,
-            reason = "PERIODIC_SYNC"
+            reason = pendingReason ?: "PERIODIC_SYNC"
         )
         return if (ok) Result.success() else Result.retry()
     }

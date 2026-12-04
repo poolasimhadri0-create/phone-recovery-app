@@ -204,6 +204,11 @@ def test_human_ai_location_address_timing_and_notification_toggle(client, monkey
     )
     assert ing.status_code == 201
 
+    # Routine GPS check-in (Lost Mode OFF) should not spam notifications
+    notifs_after_routine = client.get("/api/v1/notifications", headers={"Authorization": f"Bearer {token}"})
+    if notifs_after_routine.status_code == 200:
+        assert all(n["event_type"] != "LOCATION_UPDATE" for n in notifs_after_routine.json())
+
     ai_tenglish = client.post(
         "/api/v1/assistant/chat",
         headers={"Authorization": f"Bearer {token}"},

@@ -191,6 +191,17 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun setLiveNotificationEnabled(enabled: Boolean) {
+            val app = application as UmrnApplication
+            app.sessionStore.setLiveNotificationEnabled(enabled)
+            if (enabled) {
+                UmrnLiveMonitorService.startIfReady(applicationContext)
+            } else {
+                UmrnLiveMonitorService.stop(applicationContext)
+            }
+        }
+
+        @JavascriptInterface
         fun requestNativePermissions() {
             runOnUiThread {
                 requestAllRuntimePermissions()
@@ -223,7 +234,8 @@ class MainActivity : ComponentActivity() {
             needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
             needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        if ((application as UmrnApplication).sessionStore.isLiveNotificationEnabled() &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             needed.add(Manifest.permission.POST_NOTIFICATIONS)

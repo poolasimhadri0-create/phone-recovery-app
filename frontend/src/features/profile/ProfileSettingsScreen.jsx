@@ -88,6 +88,7 @@ export function ProfileSettingsScreen() {
             setNotificationsEnabled(res.notificationsEnabled);
             try {
               localStorage.setItem('umrn_notifications_enabled', String(res.notificationsEnabled));
+              window.UmrnAndroidBridge?.setLiveNotificationEnabled?.(res.notificationsEnabled);
             } catch {
               // Ignore
             }
@@ -294,6 +295,7 @@ export function ProfileSettingsScreen() {
                   setNotificationsEnabled(next);
                   try {
                     localStorage.setItem('umrn_notifications_enabled', String(next));
+                    window.UmrnAndroidBridge?.setLiveNotificationEnabled?.(next);
                   } catch {
                     // Ignore
                   }

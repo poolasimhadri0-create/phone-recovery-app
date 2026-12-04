@@ -69,9 +69,12 @@ class UmrnLocationForegroundService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "UMRN Recovery Protection",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_MIN
             ).apply {
                 description = "Active during explicit Locate My Phone or Lost Mode recovery checks."
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
             }
             manager.createNotificationChannel(channel)
         }
@@ -83,6 +86,9 @@ class UmrnLocationForegroundService : Service() {
             .setContentText("Syncing authorized recovery location...")
             .setSmallIcon(android.R.drawable.ic_menu_mylocation)
             .setOngoing(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
     }
 

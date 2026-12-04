@@ -135,14 +135,16 @@ class LocationService:
             update_latest=not keep_precise_existing,
         )
 
-        self.notifications.notify_user(
-            user_id=owner_id,
-            device_id=device.device_id,
-            event_type="LOCATION_UPDATE",
-            severity="info",
-            title=f"New location available for {device.display_name}",
-            body=f"Source: {req.source} • Trust: {provenance_trust}",
-        )
+        # Only push alert notifications during active Lost Mode; routine background GPS pings stay silent
+        if device.lost_mode_enabled and not keep_precise_existing:
+            self.notifications.notify_user(
+                user_id=owner_id,
+                device_id=device.device_id,
+                event_type="LOCATION_UPDATE",
+                severity="info",
+                title=f"Lost Mode location updated for {device.display_name}",
+                body=f"Source: {req.source} • Trust: {provenance_trust}",
+            )
         self.security_repo.add_audit_log(
             actor_id=owner_id,
             actor_type="device",
