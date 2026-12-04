@@ -1,8 +1,11 @@
 from typing import Optional
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.security import utc_now
 from app.integrations.firebase.firebase_client import firebase_client
+from app.models.user import UserProfile
 from app.repositories.security_repository import SecurityRepository
 
 
@@ -10,6 +13,38 @@ class NotificationService:
     def __init__(self, db: Session):
         self.db = db
         self.repo = SecurityRepository(db)
+
+    def _get_or_create_profile(self, user_id: str) -> UserProfile:
+        profile = self.db.execute(
+            select(UserProfile).where(UserProfile.user_id == user_id)
+        ).scalar_one_or_none()
+        if profile is None:
+            profile = UserProfile(user_id=user_id, notifications_enabled=True)
+            self.db.add(profile)
+            self.db.flush()
+        return profile
+
+    def is_notifications_enabled(self, user_id: str) -> bool:
+        profile = self.db.execute(
+            select(UserProfile).where(UserProfile.user_id == user_id)
+        ).scalar_one_or_none()
+        if profile is None:
+            return True
+        return bool(profile.notifications_enabled)
+
+    def set_notifications_enabled(self, user_id: str, enabled: bool) -> bool:
+        profile = self._get_or_create_profile(user_id)
+        profile.notifications_enabled = bool(enabled)
+        profile.notifications_consent_at = utc_now() if enabled else None
+        self.repo.add_audit_log(
+            actor_id=user_id,
+            actor_type="user",
+            action="NOTIFICATION_PREFERENCE_UPDATED",
+            resource=f"user:{user_id}",
+            outcome="success",
+            details_safe=f"notifications_enabled={bool(enabled)}",
+        )
+        return bool(profile.notifications_enabled)
 
     def register_token(
         self,
@@ -45,6 +80,9 @@ class NotificationService:
         body: str,
         push_data: Optional[dict[str, str]] = None,
     ):
+        if not self.is_notifications_enabled(user_id):
+            return None
+
         tokens = self.repo.get_active_fcm_tokens(user_id)
         delivery_status = "stored_only"
 

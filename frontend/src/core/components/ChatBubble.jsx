@@ -2,6 +2,32 @@ import { Bot, RefreshCw, User } from 'lucide-react';
 import { SecondaryButton } from './SecondaryButton';
 import './components.css';
 
+function renderRichMessage(text) {
+  if (!text) return null;
+  const parts = String(text).split(/(https:\/\/[^\s)]+)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('https://')) {
+      return (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            color: 'var(--color-primary)',
+            fontWeight: 700,
+            textDecoration: 'underline',
+            wordBreak: 'break-all',
+          }}
+        >
+          {part}
+        </a>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
 export function ChatBubble({ message, onRetry }) {
   const isUser = message.role === 'user';
   const isError = message.status === 'error';
@@ -41,7 +67,7 @@ export function ChatBubble({ message, onRetry }) {
             <span />
           </div>
         ) : (
-          message.content
+          renderRichMessage(message.content)
         )}
 
         {isError && onRetry && (

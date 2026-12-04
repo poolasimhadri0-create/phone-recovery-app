@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
+  BellOff,
   Fingerprint,
   HelpCircle,
   KeyRound,
@@ -33,7 +34,7 @@ import { getLocallyEnrolledDeviceIds } from '../../core/crypto/deviceCrypto';
 import { useTheme } from '../../core/theme/ThemeContext';
 import { apiClient } from '../../core/api/apiClient';
 import { tokenManager } from '../../core/api/tokenManager';
-import { getAuthRepository, getDeviceRepository } from '../../data/repositories';
+import { getAuthRepository, getDeviceRepository, getSecurityRepository } from '../../data/repositories';
 import { useAuth } from '../auth/AuthContext';
 
 export function ProfileSettingsScreen() {
@@ -47,6 +48,14 @@ export function ProfileSettingsScreen() {
   const [notifPerm, setNotifPerm] = useState(PERMISSION_STATE.NOT_REQUESTED);
   const [locPermLoading, setLocPermLoading] = useState(false);
   const [notifPermLoading, setNotifPermLoading] = useState(false);
+  const [notifMutedSaving, setNotifMutedSaving] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('umrn_notifications_enabled') !== 'false';
+    } catch {
+      return true;
+    }
+  });
   const [permFeedback, setPermFeedback] = useState('');
   const [showRecoveryCodes, setShowRecoveryCodes] = useState(false);
   const [recoveryCodes, setRecoveryCodes] = useState(() => sessionRecoveryCodes || []);
@@ -70,6 +79,22 @@ export function ProfileSettingsScreen() {
       queryNotificationPermissionState().then(setNotifPerm);
     };
     syncPerms();
+    const secRepo = getSecurityRepository();
+    if (typeof secRepo?.getNotificationSettings === 'function') {
+      secRepo
+        .getNotificationSettings()
+        .then((res) => {
+          if (typeof res?.notificationsEnabled === 'boolean') {
+            setNotificationsEnabled(res.notificationsEnabled);
+            try {
+              localStorage.setItem('umrn_notifications_enabled', String(res.notificationsEnabled));
+            } catch {
+              // Ignore
+            }
+          }
+        })
+        .catch(() => {});
+    }
     window.addEventListener('focus', syncPerms);
     return () => window.removeEventListener('focus', syncPerms);
   }, []);
@@ -234,6 +259,56 @@ export function ProfileSettingsScreen() {
           <div className="umrn-row" style={{ gap: 8 }}>
             <MapPin size={18} style={{ color: 'var(--color-primary)' }} />
             <h2 className="umrn-section-title">Privacy & Permissions</h2>
+          </div>
+
+          <div className="umrn-row-between umrn-wrap" style={{ padding: '6px 0' }}>
+            <div>
+              <div className="umrn-row" style={{ gap: 8 }}>
+                <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>Notification Messages (ON / OFF)</span>
+                <StatusBadge
+                  label={notificationsEnabled ? 'ON' : 'OFF'}
+                  tone={notificationsEnabled ? 'success' : 'neutral'}
+                  showDot={false}
+                />
+              </div>
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                Mute repeated notification alerts without pausing background GPS protection.
+              </div>
+            </div>
+            <SecondaryButton
+              size="sm"
+              role="switch"
+              aria-checked={notificationsEnabled}
+              icon={notificationsEnabled ? Bell : BellOff}
+              loading={notifMutedSaving}
+              outline={notificationsEnabled}
+              onClick={async () => {
+                const next = !notificationsEnabled;
+                setNotifMutedSaving(true);
+                setPermFeedback('');
+                try {
+                  const secRepo = getSecurityRepository();
+                  if (typeof secRepo?.updateNotificationSettings === 'function') {
+                    await secRepo.updateNotificationSettings(next);
+                  }
+                  setNotificationsEnabled(next);
+                  try {
+                    localStorage.setItem('umrn_notifications_enabled', String(next));
+                  } catch {
+                    // Ignore
+                  }
+                  setPermFeedback(
+                    next
+                      ? 'Notifications turned ON.'
+                      : 'Notifications turned OFF (muted). Background GPS stays active.'
+                  );
+                } finally {
+                  setNotifMutedSaving(false);
+                }
+              }}
+            >
+              {notificationsEnabled ? 'Turn OFF' : 'Turn ON'}
+            </SecondaryButton>
           </div>
 
           <div className="umrn-row-between umrn-wrap" style={{ padding: '6px 0' }}>

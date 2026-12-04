@@ -19,16 +19,21 @@ def ensure_runtime_columns() -> None:
     """Safely add additive columns on existing MySQL/SQLite databases without breaking startup."""
     try:
         inspector = inspect(engine)
-        if not inspector.has_table("devices"):
-            return
-        cols = {c["name"] for c in inspector.get_columns("devices")}
         with engine.begin() as conn:
-            if "offline_sms_contact_phone" not in cols:
-                conn.execute(text("ALTER TABLE devices ADD COLUMN offline_sms_contact_phone VARCHAR(32) NULL"))
-            if "offline_sms_keyword" not in cols:
-                conn.execute(
-                    text("ALTER TABLE devices ADD COLUMN offline_sms_keyword VARCHAR(40) NOT NULL DEFAULT 'UMRN LOCATE'")
-                )
+            if inspector.has_table("devices"):
+                cols = {c["name"] for c in inspector.get_columns("devices")}
+                if "offline_sms_contact_phone" not in cols:
+                    conn.execute(text("ALTER TABLE devices ADD COLUMN offline_sms_contact_phone VARCHAR(32) NULL"))
+                if "offline_sms_keyword" not in cols:
+                    conn.execute(
+                        text("ALTER TABLE devices ADD COLUMN offline_sms_keyword VARCHAR(40) NOT NULL DEFAULT 'UMRN LOCATE'")
+                    )
+            if inspector.has_table("user_profiles"):
+                pcols = {c["name"] for c in inspector.get_columns("user_profiles")}
+                if "notifications_enabled" not in pcols:
+                    conn.execute(
+                        text("ALTER TABLE user_profiles ADD COLUMN notifications_enabled TINYINT(1) NOT NULL DEFAULT 1")
+                    )
     except Exception:
         # Tests using clean create_all or non-ALTER contexts remain unaffected
         pass

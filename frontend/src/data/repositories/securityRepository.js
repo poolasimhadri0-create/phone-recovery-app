@@ -22,4 +22,16 @@ export const prodSecurityRepository = {
       platform,
     });
   },
+
+  async getNotificationSettings() {
+    const payload = await apiClient.get(API_ENDPOINTS.SECURITY_NOTIFICATION_SETTINGS);
+    return { notificationsEnabled: payload?.notifications_enabled !== false };
+  },
+
+  async updateNotificationSettings(enabled) {
+    const payload = await apiClient.patch(API_ENDPOINTS.SECURITY_NOTIFICATION_SETTINGS, {
+      notifications_enabled: Boolean(enabled),
+    });
+    return { notificationsEnabled: payload?.notifications_enabled !== false };
+  },
 };

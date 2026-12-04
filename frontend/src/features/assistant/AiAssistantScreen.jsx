@@ -13,10 +13,10 @@ import { getAssistantRepository, getDeviceRepository } from '../../data/reposito
 const CHAT_STORAGE_KEY = 'umrn_ai_assistant_history';
 
 const SUGGESTED_PROMPTS = [
+  'Na phone ekkada undhi?',
   'Where is my lost phone?',
   'What is the last known location?',
   'Why is my phone offline?',
-  'How do I recover my phone?',
   'What should I do if my SIM is removed?',
 ];
 
@@ -140,8 +140,8 @@ export function AiAssistantScreen() {
 
   return (
     <AppShell
-      title="AI Recovery Assistant"
-      subtitle="Connected to /api/v1/assistant/chat"
+      title="AI Recovery Partner"
+      subtitle="Human-like live location & address tracker"
       rightAction={
         messages.length > 0 && (
           <SecondaryButton size="sm" icon={Trash2} onClick={() => setConfirmClear(true)}>

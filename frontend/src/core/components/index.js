@@ -18,3 +18,4 @@ export { AppHeader } from './AppHeader';
 export { ProfileCard } from './ProfileCard';
 export { ScrollReveal } from './ScrollReveal';
 export { triggerTouchRipple } from './touchRipple';
+export { handleTiltMove, handleTiltReset } from './tilt3d';

@@ -16,13 +16,26 @@ INJECTION_PATTERNS = [
 ]
 
 SYSTEM_POLICY = (
-    "You are the PHONE RECOVERY UMRN AI Assistant. "
+    "You are the caring, intelligent human recovery partner for PHONE RECOVERY UMRN. "
+    "Respond naturally and warmly — reassure the user (never robotic), use the user's language (English or Tenglish if they write in Tenglish), "
+    "state the exact address, coordinates, Google Maps link, and exact timing when available from context.\n"
     "Strictly follow these safety rules:\n"
     "1. Only discuss the authorized user's selected device context provided by the backend.\n"
     "2. Never invent coordinates, addresses, or claim a location is live when it is STALE or UNAVAILABLE.\n"
     "3. Explain clearly when a device is offline or when a SIM card is removed.\n"
     "4. Never disclose other users' data or secrets, and never claim to execute locks/deletions directly."
 )
+
+_TENGLISH_HINTS = (
+    "ekkada", "ekada", "na phone", "na mobile", "naa phone", "poyindhi", "poindi",
+    "cheppu", "chey", "bayapad", "bhayapad", "undi", "undhi", "ledhu", "ledu",
+    "choodu", "chudu", "track chey", "switch off", "epudu", "eppudu",
+)
+
+
+def _prefers_tenglish(text: str) -> bool:
+    low = (text or "").lower()
+    return any(tok in low for tok in _TENGLISH_HINTS)
 
 
 def sanitize_user_prompt(text: str) -> str:
@@ -50,32 +63,112 @@ def build_deterministic_fallback(
     online = context_summary.get("online", False)
     freshness = context_summary.get("freshness", "UNAVAILABLE")
     lost_mode = context_summary.get("lost_mode_enabled", False)
+    lat = context_summary.get("latitude")
+    lng = context_summary.get("longitude")
+    address_name = context_summary.get("address_name")
+    human_ago = context_summary.get("human_time_ago")
+    ist_str = context_summary.get("formatted_time_ist")
+    acc = context_summary.get("accuracy_meters")
+    ble = context_summary.get("ble_sighting")
+    sms_ok = context_summary.get("offline_sms_configured", False)
+    sms_kw = context_summary.get("offline_sms_keyword") or "UMRN LOCATE"
+    tenglish = _prefers_tenglish(user_message)
 
-    lines = [f"Guidance for {device_name}:"]
-    if not online:
+    has_coords = isinstance(lat, (int, float)) and isinstance(lng, (int, float))
+    place_label = address_name or (f"coordinates {lat:.6f}, {lng:.6f}" if has_coords else None)
+    timing_label = (
+        f"{human_ago} ({ist_str})" if human_ago and ist_str
+        else ist_str or human_ago or context_summary.get("device_timestamp") or "earlier"
+    )
+    maps_link = f"https://maps.google.com/?q={lat:.6f},{lng:.6f}" if has_coords else None
+
+    lines: list[str] = []
+    if tenglish:
+        lines.append(f"Em bhayapadaku — nenu ippude mee {device_name} ni track chesi check chesthunna.")
+        if has_coords:
+            if online and freshness == "LIVE":
+                lines.append(
+                    f"Good news! Mee phone ippudu ONLINE lo undhi — **{place_label}** daggarlo active ga track avuthundhi."
+                )
+            elif freshness == "RECENT":
+                lines.append(
+                    f"Mee phone **{place_label}** area lo recent ga track ayindhi (network malli reconnect ayina ventane fresh ping vasthundhi)."
+                )
+            else:
+                lines.append(
+                    f"Phone currently offline lo undhi (last-known STALE location). Kani switch off/offline ayye mundhu last ga **{place_label}** daggarlo detect ayindhi."
+                )
+            lines.append(f"• Exact Location / Address: {place_label} ({lat:.6f}, {lng:.6f})")
+            lines.append(f"• Time: {timing_label}" + (f" | Accuracy: ~{int(round(acc))}m" if acc else ""))
+            lines.append(f"• Google Maps Link: {maps_link}")
+        elif ble and ble.get("latitude") is not None:
+            b_place = ble.get("address_name") or f"{ble['latitude']:.5f}, {ble['longitude']:.5f}"
+            b_time = ble.get("formatted_time_ist") or ble.get("human_time_ago") or "recent"
+            lines.append(
+                f"Phone direct Net OFF lo unna, pakkana unna Mobile Recovery Bluetooth Crowd network mee phone ni **{b_place}** daggarlo spot chesindhi (Time: {b_time})."
+            )
+            lines.append(f"• Approx Crowd Spot: https://maps.google.com/?q={ble['latitude']:.6f},{ble['longitude']:.6f}")
+        else:
+            lines.append(
+                f"No location coordinates are recorded yet for {device_name}. Phone offline/unlinked lo undi — Net ON ayina ventane or Bluetooth Crowd / Offline SMS dwara track cheyochu."
+            )
+
+        if "sim" in user_message.lower():
+            lines.append(
+                "• SIM teesesthe: Immediate ga carrier customer care ki call chesi SIM block cheyandi, Lost Mode ON pettukondi so thief Wi-Fi connect chesina phone lock & location vasthundhi."
+            )
+        elif not online:
+            if sms_ok:
+                lines.append(
+                    f"• Net & Bluetooth rendu OFF unte: Mee Trusted Family phone nunchi **{sms_kw}** ani SMS pampandi — direct GPS Maps link reply vasthundhi!"
+                )
+            elif not lost_mode:
+                lines.append(
+                    "• Next Step: Recover tab lo Lost Mode ON cheyandi & Dashboard lo Offline SMS Trusted Number save chesukondi."
+                )
+        return "\n".join(lines)
+
+    # Warm, intelligent English response
+    lines.append(f"Don't worry — I'm checking **{device_name}** right now.")
+    if has_coords:
+        if online and freshness == "LIVE":
+            lines.append(
+                f"Good news: **{device_name}** is currently ONLINE and actively reporting from **{place_label}**."
+            )
+        elif freshness == "RECENT":
+            lines.append(
+                f"**{device_name}** was spotted recently near **{place_label}**."
+            )
+        else:
+            lines.append(
+                f"**{device_name}** is currently offline, so this is its last-known (STALE) spot before losing signal — do not treat stale coordinates as live movement."
+            )
+        lines.append(f"• Location / Address: {place_label} ({lat:.6f}, {lng:.6f})")
+        lines.append(f"• Timing: {timing_label}" + (f" • Accuracy: ~{int(round(acc))} m" if acc else ""))
+        lines.append(f"• Open on Maps: {maps_link}")
+    elif ble and ble.get("latitude") is not None:
+        b_place = ble.get("address_name") or f"{ble['latitude']:.5f}, {ble['longitude']:.5f}"
+        b_time = ble.get("formatted_time_ist") or ble.get("human_time_ago") or "recently"
         lines.append(
-            "• Your device is currently offline. Live GPS tracking cannot reach an offline phone."
+            f"Direct GPS is offline right now, but a nearby Mobile Recovery Bluetooth Crowd helper spotted **{device_name}** near **{b_place}** at {b_time}."
         )
-    if freshness == "UNAVAILABLE":
-        lines.append(
-            "• No location coordinates are recorded yet. If Lost Mode is enabled, UMRN will capture coordinates when the device next connects to Wi-Fi or cellular data."
-        )
-    elif freshness == "STALE":
-        lines.append(
-            f"• Only a STALE last-known location is available (captured at {context_summary.get('device_timestamp', 'earlier')}). Do not treat stale data as live movement."
-        )
+        lines.append(f"• Crowd Proximity Map: https://maps.google.com/?q={ble['latitude']:.6f},{ble['longitude']:.6f}")
     else:
         lines.append(
-            f"• A {freshness} location signal is recorded (accuracy: {context_summary.get('accuracy_meters', 'unknown')} m). Open the Recover tab for Google Maps directions."
+            f"No location coordinates are recorded yet for {device_name}. As soon as the phone connects to Wi-Fi/cellular data or is detected by Bluetooth Crowd, UMRN will capture its coordinates."
         )
 
     if "sim" in user_message.lower():
         lines.append(
-            "• If the SIM was removed: contact your mobile carrier immediately to suspend the SIM, keep Lost Mode active so Wi-Fi check-ins still lock the phone, and do not share your OTP or recovery codes."
+            "• If your SIM was removed: contact your mobile carrier immediately to suspend the SIM, keep Lost Mode active so Wi-Fi check-ins still lock the phone, and never share your OTP or recovery codes."
+        )
+    elif not online and sms_ok:
+        lines.append(
+            f"• Offline SMS Backup ready: Send **{sms_kw}** from your Trusted Family Number to receive an automatic Google Maps link reply via cellular SMS."
         )
     elif not lost_mode:
         lines.append(
-            "• Recommended next step: Enable Lost Mode from Device Details after confirming in the UI."
+            "• Recommended next step: Open the Recover tab for live map navigation or enable Lost Mode to lock the screen."
         )
 
     return "\n".join(lines)
@@ -109,8 +202,15 @@ class AIAssistantClient:
             "online": context_summary.get("online"),
             "lost_mode_enabled": context_summary.get("lost_mode_enabled"),
             "location_freshness": context_summary.get("freshness"),
+            "latitude": context_summary.get("latitude"),
+            "longitude": context_summary.get("longitude"),
+            "address_name": context_summary.get("address_name"),
+            "human_time_ago": context_summary.get("human_time_ago"),
+            "formatted_time_ist": context_summary.get("formatted_time_ist"),
             "last_location_timestamp": context_summary.get("device_timestamp"),
             "accuracy_meters": context_summary.get("accuracy_meters"),
+            "ble_sighting": context_summary.get("ble_sighting"),
+            "offline_sms_configured": context_summary.get("offline_sms_configured"),
         }
 
         messages = [

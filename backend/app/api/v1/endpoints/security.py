@@ -1,6 +1,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, status
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -25,6 +26,29 @@ def list_security_events(
     db: Session = Depends(get_db),
 ):
     return NotificationService(db).list_security_events(auth.user.id)
+
+
+class NotificationSettingsPayload(BaseModel):
+    notifications_enabled: bool
+
+
+@security_router.get("/notification-settings")
+def get_notification_settings(
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    return {"notifications_enabled": NotificationService(db).is_notifications_enabled(auth.user.id)}
+
+
+@security_router.patch("/notification-settings")
+def update_notification_settings(
+    req: NotificationSettingsPayload,
+    auth: AuthContext = Depends(get_current_auth),
+    db: Session = Depends(get_db),
+):
+    enabled = NotificationService(db).set_notifications_enabled(auth.user.id, req.notifications_enabled)
+    db.commit()
+    return {"notifications_enabled": enabled}
 
 
 @discovery_router.post("/reports", status_code=status.HTTP_202_ACCEPTED)

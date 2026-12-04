@@ -41,6 +41,7 @@ class UserProfile(Base):
     preferred_language: Mapped[str] = mapped_column(String(16), default="en", nullable=False)
     location_consent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     notifications_consent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    notifications_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     retention_days: Mapped[int] = mapped_column(default=30, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

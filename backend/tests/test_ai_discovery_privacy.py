@@ -140,3 +140,78 @@ def test_offline_discovery_unverified_and_privacy_deletion(client):
         json={"firebase_token": "firebase-token-user-a", "accepted_terms": True},
     )
     assert re_reg.status_code == 201
+
+
+def test_human_ai_location_address_timing_and_notification_toggle(client, monkeypatch):
+    from app.services import assistant_service
+
+    async def fake_geocode(lat: float, lng: float):
+        return "Hitech City Road, Madhapur, Hyderabad"
+
+    monkeypatch.setattr(assistant_service, "reverse_geocode_address", fake_geocode)
+
+    token = _register_user(client, "firebase-token-user-a")
+    _, pub_pem = generate_ed25519_pem_pair()
+
+    # Default notification preference is ON
+    pref0 = client.get("/api/v1/security/notification-settings", headers={"Authorization": f"Bearer {token}"})
+    assert pref0.status_code == 200
+    assert pref0.json()["notifications_enabled"] is True
+
+    # Turn OFF notifications so routine events don't annoy user
+    pref_off = client.patch(
+        "/api/v1/security/notification-settings",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"notifications_enabled": False},
+    )
+    assert pref_off.status_code == 200
+    assert pref_off.json()["notifications_enabled"] is False
+
+    enroll = client.post(
+        "/api/v1/devices/enroll",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"device_name": "OPPO F29", "public_key": pub_pem},
+    )
+    assert enroll.status_code == 201
+    device_id = enroll.json()["device_id"]
+
+    # Zero device notifications emitted while muted
+    ev_muted = client.get("/api/v1/security/events", headers={"Authorization": f"Bearer {token}"})
+    assert ev_muted.status_code == 200
+    assert all(evt["device_id"] != device_id for evt in ev_muted.json())
+
+    # Turn Notifications back ON
+    pref_on = client.patch(
+        "/api/v1/security/notification-settings",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"notifications_enabled": True},
+    )
+    assert pref_on.status_code == 200
+    assert pref_on.json()["notifications_enabled"] is True
+
+    # Ingest live location and query human AI Assistant in Tenglish
+    ing = client.post(
+        f"/api/v1/devices/{device_id}/location",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "latitude": 17.4435,
+            "longitude": 78.3772,
+            "accuracy": 14.0,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "source": "Fused GPS",
+            "nonce": "nonce-ai-human-01",
+        },
+    )
+    assert ing.status_code == 201
+
+    ai_tenglish = client.post(
+        "/api/v1/assistant/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "Na phone ekkada undhi cheppu?", "device_id": device_id},
+    )
+    assert ai_tenglish.status_code == 200
+    reply = ai_tenglish.json()["reply"]
+    assert "Em bhayapadaku" in reply
+    assert "Hitech City Road, Madhapur, Hyderabad" in reply
+    assert "IST" in reply
+    assert "maps.google.com/?q=17.443500,78.377200" in reply

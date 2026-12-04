@@ -33,6 +33,8 @@ import {
   SecondaryButton,
   StatusBadge,
   TextInput,
+  handleTiltMove,
+  handleTiltReset,
   triggerTouchRipple,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
@@ -283,7 +285,12 @@ export function HomeDashboardScreen() {
     >
       <div className="umrn-stack-md animate-fade-up">
         {/* Command Center Radar Hero */}
-        <section className="umrn-dash-hero umrn-stack-md" aria-label="Protection Command Center">
+        <section
+          className="umrn-dash-hero umrn-3d-card umrn-stack-md"
+          aria-label="Protection Command Center"
+          onPointerMove={(e) => handleTiltMove(e, 4)}
+          onPointerLeave={handleTiltReset}
+        >
           <div className="umrn-row-between umrn-wrap" style={{ gap: 12 }}>
             <div className="umrn-stack-sm" style={{ flex: '1 1 min(220px, 100%)', minWidth: 0 }}>
               <div>
@@ -314,7 +321,9 @@ export function HomeDashboardScreen() {
               </p>
             </div>
 
-            <div className="umrn-dash-radar" aria-hidden="true">
+            <div className="umrn-dash-radar umrn-radar-3d-stage" aria-hidden="true">
+              <span className="umrn-radar-orbit umrn-radar-orbit--a" />
+              <span className="umrn-radar-orbit umrn-radar-orbit--b" />
               <Radar size={28} />
             </div>
           </div>
@@ -391,7 +400,11 @@ export function HomeDashboardScreen() {
             {/* 4-Up Telemetry Bento Grid */}
             <ScrollReveal delayMs={0}>
             <section className="umrn-dash-kpis" aria-label="Device status metrics">
-              <div className="umrn-dash-kpi">
+              <div
+                className="umrn-dash-kpi umrn-3d-card"
+                onPointerMove={(e) => handleTiltMove(e, 6)}
+                onPointerLeave={handleTiltReset}
+              >
                 <div className="umrn-dash-kpi__icon" style={{ background: 'var(--color-primary-soft)', color: 'var(--color-primary)' }}>
                   <Smartphone size={18} />
                 </div>
@@ -399,7 +412,11 @@ export function HomeDashboardScreen() {
                 <div className="umrn-dash-kpi__label">Enrolled Phones</div>
               </div>
 
-              <div className="umrn-dash-kpi">
+              <div
+                className="umrn-dash-kpi umrn-3d-card"
+                onPointerMove={(e) => handleTiltMove(e, 6)}
+                onPointerLeave={handleTiltReset}
+              >
                 <div className="umrn-dash-kpi__icon" style={{ background: 'var(--status-success-bg)', color: 'var(--status-success)' }}>
                   <Wifi size={18} />
                 </div>
@@ -409,7 +426,11 @@ export function HomeDashboardScreen() {
                 <div className="umrn-dash-kpi__label">Online Now</div>
               </div>
 
-              <div className="umrn-dash-kpi">
+              <div
+                className="umrn-dash-kpi umrn-3d-card"
+                onPointerMove={(e) => handleTiltMove(e, 6)}
+                onPointerLeave={handleTiltReset}
+              >
                 <div className="umrn-dash-kpi__icon" style={{ background: 'var(--status-warning-bg)', color: 'var(--status-warning)' }}>
                   <WifiOff size={18} />
                 </div>
@@ -417,7 +438,11 @@ export function HomeDashboardScreen() {
                 <div className="umrn-dash-kpi__label">Offline</div>
               </div>
 
-              <div className="umrn-dash-kpi">
+              <div
+                className="umrn-dash-kpi umrn-3d-card"
+                onPointerMove={(e) => handleTiltMove(e, 6)}
+                onPointerLeave={handleTiltReset}
+              >
                 <div className="umrn-dash-kpi__icon" style={{ background: 'var(--color-accent-soft)', color: 'var(--color-accent)' }}>
                   <Activity size={18} />
                 </div>

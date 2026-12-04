@@ -12,6 +12,9 @@ import {
 import { ThemeProvider } from '../core/theme/ThemeContext';
 import { AuthProvider } from '../features/auth/AuthContext';
 import { AiAssistantScreen } from '../features/assistant/AiAssistantScreen';
+import { SecurityAlertsScreen } from '../features/alerts/SecurityAlertsScreen';
+import { ChatBubble, handleTiltMove, handleTiltReset } from '../core/components';
+import * as repositories from '../data/repositories';
 import { normalizeDevice, normalizeLocation, normalizeSecurityEvent } from '../data/models/umrnModels';
 
 describe('API Integration, Permissions & AI Assistant Chat', () => {
@@ -215,6 +218,57 @@ describe('API Integration, Permissions & AI Assistant Chat', () => {
       expect(tokenManager.getRefreshToken()).toBe('rotated-refresh-token');
     } finally {
       fetchMock.mockRestore();
+    }
+  });
+
+  it('renders clickable Google Maps link in ChatBubble, 3D tilt props, and Notification ON/OFF toggle', async () => {
+    render(
+      <ChatBubble
+        message={{
+          id: 'ai-1',
+          role: 'assistant',
+          status: 'sent',
+          content: 'Em bhayapadaku — https://maps.google.com/?q=17.443500,78.377200',
+        }}
+      />
+    );
+    const link = screen.getByRole('link', { name: /maps\.google\.com/i });
+    expect(link).toHaveAttribute('href', 'https://maps.google.com/?q=17.443500,78.377200');
+
+    const fakeEl = document.createElement('div');
+    fakeEl.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100 });
+    handleTiltMove({ currentTarget: fakeEl, clientX: 80, clientY: 20 }, 6);
+    expect(fakeEl.style.getPropertyValue('--ry')).not.toBe('');
+    handleTiltReset({ currentTarget: fakeEl });
+    expect(fakeEl.style.getPropertyValue('--rx')).toBe('0deg');
+
+    tokenManager.setSession({ accessToken: 'alerts-tok', user: { id: 'u1', phone: '+919999999999' } });
+    const updateNotificationSettings = vi.fn().mockResolvedValue({ notificationsEnabled: false });
+    const secSpy = vi.spyOn(repositories, 'getSecurityRepository').mockReturnValue({
+      getSecurityEvents: vi.fn().mockResolvedValue([]),
+      getNotificationSettings: vi.fn().mockResolvedValue({ notificationsEnabled: true }),
+      updateNotificationSettings,
+    });
+    try {
+      render(
+        <ThemeProvider>
+          <AuthProvider>
+            <MemoryRouter initialEntries={['/alerts']}>
+              <SecurityAlertsScreen />
+            </MemoryRouter>
+          </AuthProvider>
+        </ThemeProvider>
+      );
+      const sw = await screen.findByRole('switch');
+      expect(sw).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(sw);
+      await waitFor(() => {
+        expect(updateNotificationSettings).toHaveBeenCalledWith(false);
+      });
+      expect(await screen.findByText(/OFF \(Muted\)/i)).toBeInTheDocument();
+    } finally {
+      secSpy.mockRestore();
+      tokenManager.clearSession();
     }
   });
 });

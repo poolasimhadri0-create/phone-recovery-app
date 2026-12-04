@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bell, ShieldCheck } from 'lucide-react';
+import { Bell, BellOff, ShieldCheck } from 'lucide-react';
 import {
   CardListSkeleton,
   EmptyState,
   ErrorState,
   NotificationCard,
   SecondaryButton,
+  StatusBadge,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
 import { getSecurityRepository } from '../../data/repositories';
@@ -24,19 +25,60 @@ export function SecurityAlertsScreen() {
   const [filter, setFilter] = useState('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notifEnabled, setNotifEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('umrn_notifications_enabled') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [notifSaving, setNotifSaving] = useState(false);
 
   const loadEvents = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const data = await getSecurityRepository().getSecurityEvents();
+      const repo = getSecurityRepository();
+      const [data, pref] = await Promise.all([
+        repo.getSecurityEvents(),
+        typeof repo.getNotificationSettings === 'function'
+          ? repo.getNotificationSettings().catch(() => null)
+          : Promise.resolve(null),
+      ]);
       setEvents(data);
+      if (pref && typeof pref.notificationsEnabled === 'boolean') {
+        setNotifEnabled(pref.notificationsEnabled);
+        try {
+          localStorage.setItem('umrn_notifications_enabled', String(pref.notificationsEnabled));
+        } catch {
+          // Ignore storage error
+        }
+      }
     } catch (err) {
       setError(err?.message || 'Unable to load security alerts.');
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleToggleNotifications = async () => {
+    const next = !notifEnabled;
+    setNotifSaving(true);
+    try {
+      const repo = getSecurityRepository();
+      if (typeof repo.updateNotificationSettings === 'function') {
+        await repo.updateNotificationSettings(next);
+      }
+      setNotifEnabled(next);
+      try {
+        localStorage.setItem('umrn_notifications_enabled', String(next));
+      } catch {
+        // Ignore storage error
+      }
+    } finally {
+      setNotifSaving(false);
+    }
+  };
 
   useEffect(() => {
     loadEvents();
@@ -47,6 +89,41 @@ export function SecurityAlertsScreen() {
   return (
     <AppShell title="Security Alerts" subtitle="Real-time protection & activity feed" showBack>
       <div className="umrn-stack-md animate-fade-up">
+        <div className="umrn-card umrn-row-between umrn-wrap" style={{ padding: '12px 16px' }}>
+          <div className="umrn-row" style={{ gap: 10 }}>
+            {notifEnabled ? (
+              <Bell size={18} style={{ color: 'var(--color-primary)' }} />
+            ) : (
+              <BellOff size={18} style={{ color: 'var(--text-muted)' }} />
+            )}
+            <div>
+              <div className="umrn-row" style={{ gap: 8 }}>
+                <strong style={{ fontSize: '0.9rem' }}>Notification Messages</strong>
+                <StatusBadge
+                  label={notifEnabled ? 'ON' : 'OFF (Muted)'}
+                  tone={notifEnabled ? 'success' : 'neutral'}
+                  showDot={false}
+                />
+              </div>
+              <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                {notifEnabled
+                  ? 'Turn OFF if frequent alert messages feel distracting.'
+                  : 'Notifications muted — live tracking & Lost Mode keep working silently.'}
+              </div>
+            </div>
+          </div>
+          <SecondaryButton
+            size="sm"
+            role="switch"
+            aria-checked={notifEnabled}
+            loading={notifSaving}
+            outline={notifEnabled}
+            onClick={handleToggleNotifications}
+          >
+            {notifEnabled ? 'Turn OFF' : 'Turn ON'}
+          </SecondaryButton>
+        </div>
+
         <div className="umrn-row umrn-wrap" style={{ gap: 8 }}>
           {FILTERS.map((f) => (
             <SecondaryButton
