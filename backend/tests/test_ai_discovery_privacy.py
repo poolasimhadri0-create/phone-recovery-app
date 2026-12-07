@@ -342,3 +342,9 @@ def test_general_chatgpt_agent_mode_answers_non_phone_queries(client):
     assert is_device_recovery_query("Python loop ante enti simple Tenglish lo cheppu") is False
     assert is_device_recovery_query("Help me write a shopping list to enable healthy habits") is False
     assert is_device_recovery_query("What if my SIM card is removed?") is True
+    assert is_device_recovery_query("phone live loaction") is True
+    assert is_device_recovery_query("live location") is True
+    assert is_device_recovery_query(
+        "Eppudu",
+        history=[{"role": "assistant", "content": "Your OPPO CPH2705 GPS location is in BTM Layout"}],
+    ) is True

@@ -47,7 +47,8 @@ SYSTEM_POLICY = (
     "Rules:\n"
     "1. When the user asks a general question (not about their phone or location), answer directly, clearly, and thoroughly like ChatGPT — DO NOT bring up phone GPS or recovery status unnecessarily.\n"
     "2. Match the user's language naturally (English, Telugu, or Tenglish) and stay warm and conversational.\n"
-    "3. When the user specifically asks about their phone, location, SIM, Bluetooth, offline SMS, or Lost Mode, use only the authorized device context provided by the backend — never invent coordinates or claim STALE/UNAVAILABLE locations are live.\n"
+    "3. When the user asks about their phone, location, SIM, Bluetooth, offline SMS, or Lost Mode, use ONLY the authorized device context provided by the backend. "
+    "When location_freshness is LIVE (or online is True) and coordinates exist, clearly report it as the phone's LIVE current location right now with address_name, formatted_time_ist, coordinates, and clickable maps_url in text chat (do NOT say 'last registered' or 'cannot access live location'). Never invent coordinates.\n"
     "4. Never disclose other users' data or system secrets."
 )
 
@@ -477,19 +478,26 @@ class AIAssistantClient:
 
             messages = [{"role": "system", "content": active_policy}]
             if recovery_query:
+                lat = context_summary.get("latitude")
+                lng = context_summary.get("longitude")
                 minimized_context = {
                     "device_id": context_summary.get("device_id"),
                     "device_name": context_summary.get("device_name"),
                     "online": context_summary.get("online"),
                     "lost_mode_enabled": context_summary.get("lost_mode_enabled"),
                     "location_freshness": context_summary.get("freshness"),
-                    "latitude": context_summary.get("latitude"),
-                    "longitude": context_summary.get("longitude"),
+                    "latitude": lat,
+                    "longitude": lng,
                     "address_name": context_summary.get("address_name"),
                     "human_time_ago": context_summary.get("human_time_ago"),
                     "formatted_time_ist": context_summary.get("formatted_time_ist"),
                     "last_location_timestamp": context_summary.get("device_timestamp"),
                     "accuracy_meters": context_summary.get("accuracy_meters"),
+                    "maps_url": (
+                        f"https://maps.google.com/?q={lat:.6f},{lng:.6f}"
+                        if isinstance(lat, (int, float)) and isinstance(lng, (int, float))
+                        else None
+                    ),
                     "ble_sighting": context_summary.get("ble_sighting"),
                     "offline_sms_configured": context_summary.get("offline_sms_configured"),
                     "action_executed": action_result,

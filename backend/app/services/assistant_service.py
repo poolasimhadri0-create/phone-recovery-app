@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -100,7 +101,20 @@ def _detect_explicit_tool_intent(message: str) -> Optional[str]:
         return "enable_lost_mode"
     if any(p in low for p in ("cancel lost mode", "disable lost mode", "turn off lost mode", "lost mode off chey", "unlock my phone")):
         return "cancel_lost_mode"
-    if any(p in low for p in ("ping gps", "ping chey", "ping my phone", "refresh gps", "live check chey")):
+    if any(
+        p in low
+        for p in (
+            "ping gps",
+            "ping chey",
+            "ping my phone",
+            "refresh gps",
+            "live check chey",
+            "live location",
+            "live loaction",
+            "location send",
+            "send location",
+        )
+    ):
         return "ping_live_gps"
     if any(p in low for p in ("movement", "history", "route", "where did it go", "ekkada thirigindhi", "ekkadiki vellindhi")):
         return "get_movement_story"
@@ -153,11 +167,20 @@ class AssistantService:
             return context_summary
 
         latest = self.location_repo.get_latest(device.id)
+        baseline_ts = latest.device_timestamp if latest is not None else None
         online = is_device_online(device)
 
-        if online and any(k in low_msg for k in ("where", "locate", "find", "ekkada", "track", "spot", "location", "ping")):
+        if online and any(k in low_msg for k in ("where", "locate", "find", "ekkada", "track", "spot", "location", "loaction", "ping", "live", "eppudu", "ippudu")):
             try:
-                await locate_hub.dispatch_locate(device.device_id, "LOCATE_NOW")
+                dispatched = await locate_hub.dispatch_locate(device.device_id, "LOCATE_NOW")
+                if dispatched:
+                    for _ in range(5):
+                        await asyncio.sleep(0.45)
+                        self.db.expire_all()
+                        fresh = self.location_repo.get_latest(device.id)
+                        if fresh is not None and (baseline_ts is None or fresh.device_timestamp != baseline_ts):
+                            latest = fresh
+                            break
             except Exception:
                 pass
 
@@ -417,13 +440,19 @@ class AssistantService:
             else:
                 action_result = {"tool": detected_intent, "ok": tool_res.ok, "summary": tool_res.summary}
 
+        history_dicts = [{"role": h.role, "content": h.content} for h in req.history]
+        if not history_dicts and req.conversation_id:
+            past = self.security_repo.list_ai_turns(user_id=owner_id, conversation_id=conversation_id, limit=8)
+            history_dicts = [{"role": r.role, "content": r.content} for r in past if r.role in ("user", "assistant")]
+
+        is_recovery = is_device_recovery_query(req.message, history=history_dicts) or detected_intent is not None
         context_summary = (
             await self._build_device_context(
                 owner_id=owner_id,
                 device=device,
                 low_msg=req.message.lower(),
             )
-            if (is_device_recovery_query(req.message) or detected_intent is not None)
+            if is_recovery
             else {
                 "device_id": device.device_id if device else None,
                 "device_name": device.display_name if device else None,
@@ -435,12 +464,6 @@ class AssistantService:
             }
         )
 
-        history_dicts = [{"role": h.role, "content": h.content} for h in req.history]
-        if not history_dicts and req.conversation_id:
-            past = self.security_repo.list_ai_turns(user_id=owner_id, conversation_id=conversation_id, limit=8)
-            history_dicts = [{"role": r.role, "content": r.content} for r in past if r.role in ("user", "assistant")]
-
-        is_recovery = is_device_recovery_query(req.message) or detected_intent is not None
         reply, provider, fallback_used = await ai_client.generate_reply(
             user_message=req.message,
             context_summary=context_summary,
@@ -453,6 +476,15 @@ class AssistantService:
 
         if not req.voice_mode and action_result and action_result.get("summary") and action_result["summary"] not in reply:
             reply = f"{action_result['summary']}\n\n{reply}"
+
+        lat, lng = context_summary.get("latitude"), context_summary.get("longitude")
+        maps_url = (
+            f"https://maps.google.com/?q={lat:.6f},{lng:.6f}"
+            if isinstance(lat, (int, float)) and isinstance(lng, (int, float))
+            else None
+        )
+        if not req.voice_mode and is_recovery and maps_url and maps_url not in reply:
+            reply = f"{reply}\n\nGoogle Maps: {maps_url}"
 
         self.security_repo.save_ai_turn(
             user_id=owner_id,
@@ -484,13 +516,6 @@ class AssistantService:
             freshness_note = "Last-known location is STALE (device may be offline)."
         elif context_summary["freshness"] == "UNAVAILABLE":
             freshness_note = "No coordinates available for the selected device."
-
-        lat, lng = context_summary.get("latitude"), context_summary.get("longitude")
-        maps_url = (
-            f"https://maps.google.com/?q={lat:.6f},{lng:.6f}"
-            if isinstance(lat, (int, float)) and isinstance(lng, (int, float))
-            else None
-        )
 
         return AssistantChatResponse(
             conversation_id=conversation_id,

@@ -13,6 +13,16 @@ logger = get_logger("umrn.integrations.general_tools")
 _DEVICE_RECOVERY_KEYWORDS = (
     "where is my phone",
     "where is my mobile",
+    "where is phone",
+    "phone location",
+    "live location",
+    "current location",
+    "loaction",
+    "locaton",
+    "location cheppu",
+    "location send",
+    "send location",
+    "phone status",
     "my phone",
     "my mobile",
     "my device",
@@ -60,12 +70,21 @@ _DEVICE_RECOVERY_PATTERN = re.compile(
 )
 
 
-def is_device_recovery_query(text: str) -> bool:
-    """Return True only when the user is asking about their phone, location, SIM, or recovery."""
+def is_device_recovery_query(text: str, history: Optional[list[dict]] = None) -> bool:
+    """Return True when the user asks about their phone/location or continues a device location thread."""
     low = (text or "").lower()
     if _DEVICE_RECOVERY_PATTERN.search(low):
         return True
-    return bool(re.search(r"\b(device|phone|mobile)\b.*\b(where|location|offline|online|track|find|lost)\b", low))
+    if re.search(
+        r"\b(device|phone|mobile)\b.*\b(where|location|loaction|locaton|offline|online|track|find|lost|status|live|eppudu|ippudu|send)\b",
+        low,
+    ):
+        return True
+    if history and re.search(r"\b(eppudu|ippudu|now|live|refresh|send|malli|cheppu)\b", low) and len(low) <= 60:
+        recent = " ".join(str(t.get("content", "")) for t in history[-4:]).lower()
+        if any(w in recent for w in ("phone", "device", "location", "maps.google.com", "lost mode", "gps")):
+            return True
+    return False
 
 
 def _eval_math_node(node: ast.AST) -> float:
