@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
@@ -17,6 +18,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.content.FileProvider
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -324,6 +329,129 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun getAppVersionJson(): String {
+            return org.json.JSONObject().apply {
+                put("versionCode", BuildConfig.VERSION_CODE)
+                put("versionName", BuildConfig.VERSION_NAME)
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun downloadAndInstallUpdate(apkUrl: String?): String {
+            val fallbackUrl = BuildConfig.API_BASE_URL.trimEnd('/') + "/apk"
+            val targetUrl = apkUrl?.trim().takeUnless { it.isNullOrBlank() } ?: fallbackUrl
+            val parsed = runCatching { Uri.parse(targetUrl) }.getOrNull()
+            val allowedAppHost = Uri.parse(BuildConfig.API_BASE_URL).host.orEmpty()
+            val targetHost = parsed?.host.orEmpty().lowercase()
+            val hostAllowed = targetHost == allowedAppHost.lowercase() ||
+                targetHost == "github.com" ||
+                targetHost.endsWith(".githubusercontent.com")
+            if (parsed == null || !parsed.scheme.equals("https", ignoreCase = true) || !hostAllowed) {
+                return "Invalid update URL."
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                runOnUiThread {
+                    runCatching {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.parse("package:$packageName")
+                            ).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
+                    }
+                }
+                val msg = "Allow 'Install unknown apps' for Mobile Recovery, then tap Update again."
+                notifyWebUpdateStatus("permission_required", msg)
+                return msg
+            }
+
+            notifyWebUpdateStatus("downloading", "Downloading latest Mobile Recovery APK...")
+            lifecycleScope.launch(Dispatchers.IO) {
+                val installResult = runCatching {
+                    val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+                    val tempFile = File(updatesDir, "Mobile-Recovery-update.apk.part")
+                    val finalFile = File(updatesDir, "Mobile-Recovery-update.apk")
+                    if (tempFile.exists()) tempFile.delete()
+
+                    var currentUrl = targetUrl
+                    var conn: HttpURLConnection? = null
+                    var redirects = 0
+                    while (redirects < 6) {
+                        val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 15_000
+                            readTimeout = 45_000
+                            instanceFollowRedirects = false
+                            setRequestProperty("User-Agent", "UMRNAndroidApp/${BuildConfig.VERSION_NAME}")
+                        }
+                        val code = c.responseCode
+                        if (code in 300..399) {
+                            val loc = c.getHeaderField("Location")
+                            c.disconnect()
+                            if (loc.isNullOrBlank()) error("Empty redirect location")
+                            currentUrl = loc
+                            redirects++
+                            continue
+                        }
+                        conn = c
+                        break
+                    }
+                    val activeConn = conn ?: error("Too many redirects")
+                    if (activeConn.responseCode !in 200..299) {
+                        error("HTTP ${activeConn.responseCode}")
+                    }
+                    activeConn.inputStream.use { input ->
+                        tempFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    activeConn.disconnect()
+                    if (tempFile.length() < 1_000_000L) {
+                        error("Downloaded APK looks incomplete (${tempFile.length()} bytes).")
+                    }
+                    if (finalFile.exists()) finalFile.delete()
+                    if (!tempFile.renameTo(finalFile)) {
+                        tempFile.copyTo(finalFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    finalFile
+                }
+
+                installResult.onSuccess { apkFile ->
+                    runOnUiThread {
+                        runCatching {
+                            val apkUri = FileProvider.getUriForFile(
+                                this@MainActivity,
+                                "${packageName}.fileprovider",
+                                apkFile
+                            )
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(installIntent)
+                            notifyWebUpdateStatus(
+                                "installer_opened",
+                                "Installer opened — tap Update/Install to finish updating."
+                            )
+                        }.onFailure { err ->
+                            notifyWebUpdateStatus("error", "Could not open installer: ${err.message ?: "error"}")
+                        }
+                    }
+                }.onFailure { err ->
+                    notifyWebUpdateStatus(
+                        "error",
+                        "Download failed (${err.message ?: "network error"}). Try Chrome download."
+                    )
+                }
+            }
+            return "Downloading latest Mobile Recovery APK..."
+        }
+
+        @JavascriptInterface
         fun getDeviceInfoJson(): String {
             val manu = Build.MANUFACTURER.orEmpty().trim()
             val model = Build.MODEL.orEmpty().trim()
@@ -380,6 +508,19 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED
         ) {
             backgroundPermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
+
+    private fun notifyWebUpdateStatus(status: String, message: String) {
+        val payload = org.json.JSONObject().apply {
+            put("status", status)
+            put("message", message)
+        }.toString()
+        runOnUiThread {
+            webViewRef?.evaluateJavascript(
+                "window.__umrnUpdateStatus && window.__umrnUpdateStatus($payload);",
+                null
+            )
         }
     }
 
@@ -473,9 +614,17 @@ class MainActivity : ComponentActivity() {
                                     settings.allowContentAccess = false
                                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                                     settings.cacheMode = WebSettings.LOAD_DEFAULT
-                                    settings.userAgentString = "${settings.userAgentString} UMRNAndroidApp/1.0"
+                                    settings.userAgentString = "${settings.userAgentString} UMRNAndroidApp/${BuildConfig.VERSION_NAME}"
+                                    // Clear stale HTTP asset cache on cold launch so UI updates immediately without clearing localStorage
+                                    runCatching { clearCache(true) }
 
                                     addJavascriptInterface(UmrnAndroidBridge(), "UmrnAndroidBridge")
+
+                                    setDownloadListener { url, _, _, _, _ ->
+                                        runCatching {
+                                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                        }
+                                    }
 
                                     webViewClient = object : WebViewClient() {
                                         override fun shouldOverrideUrlLoading(
@@ -486,8 +635,10 @@ class MainActivity : ComponentActivity() {
                                             val host = uri.host.orEmpty()
                                             val appHost = Uri.parse(homeUrl).host.orEmpty()
                                             val isHttps = uri.scheme.equals("https", ignoreCase = true)
-                                            // Keep embedded iframe loads (such as Google Maps embed & Firebase auth iframes) inside WebView
-                                            if (isHttps && (request?.isForMainFrame == false || host == appHost || host.endsWith("firebaseapp.com") || (host.endsWith("google.com") && (uri.path?.contains("/_/auth") == true || uri.path?.startsWith("/maps/embed") == true)))) {
+                                            val isApkDownload = uri.path?.equals("/apk", ignoreCase = true) == true ||
+                                                uri.path?.endsWith(".apk", ignoreCase = true) == true
+                                            // Keep embedded iframe loads & web routes inside WebView, except direct APK downloads
+                                            if (isHttps && !isApkDownload && (request?.isForMainFrame == false || host == appHost || host.endsWith("firebaseapp.com") || (host.endsWith("google.com") && (uri.path?.contains("/_/auth") == true || uri.path?.startsWith("/maps/embed") == true)))) {
                                                 return false
                                             }
                                             runCatching {

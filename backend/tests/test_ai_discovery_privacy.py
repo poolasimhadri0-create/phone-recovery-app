@@ -237,3 +237,14 @@ def test_human_ai_location_address_timing_and_notification_toggle(client, monkey
     )
     assert telugu_resp.status_code == 200
     assert "Nenu chala bagunnanu" in telugu_resp.json()["reply"]
+
+
+def test_app_version_metadata_endpoint(client):
+    resp = client.get("/api/v1/app/version")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["latest_version_code"] >= 4
+    assert data["latest_version_name"] == "1.0.4"
+    assert data["apk_url"].endswith("/apk")
+    assert "direct_release_apk_url" in data
+    assert data["force_update"] is False

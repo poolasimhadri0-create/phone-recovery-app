@@ -24,6 +24,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import {
+  AppUpdateBanner,
   CardListSkeleton,
   EmptyState,
   ErrorState,
@@ -535,6 +536,9 @@ export function HomeDashboardScreen() {
               </div>
             </section>
             </ScrollReveal>
+
+            {/* In-App APK Update Prompt (visible inside Android app when newer APK is published) */}
+            <AppUpdateBanner />
 
             {/* Quick Track Protected Phones */}
             <ScrollReveal delayMs={35}>

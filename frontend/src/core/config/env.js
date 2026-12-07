@@ -89,4 +89,5 @@ export const API_ENDPOINTS = {
   DISCOVERY_DEVICE_REPORTS: (deviceId) => `/api/v1/discovery/devices/${encodeURIComponent(deviceId)}`,
   NOTIFICATIONS: '/api/v1/notifications',
   NOTIFICATIONS_REGISTER_TOKEN: '/api/v1/notifications/register-token',
+  APP_VERSION: '/api/v1/app/version',
 };

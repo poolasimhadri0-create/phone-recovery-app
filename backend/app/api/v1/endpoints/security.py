@@ -18,6 +18,7 @@ from app.services.notification_service import NotificationService
 security_router = APIRouter(prefix="/security", tags=["Security Events"])
 discovery_router = APIRouter(prefix="/discovery", tags=["Offline Bluetooth Discovery (Extensible)"])
 privacy_router = APIRouter(prefix="/privacy", tags=["Privacy & Data Protection"])
+app_router = APIRouter(prefix="/app", tags=["App Release"])
 
 
 @security_router.get("/events", response_model=list[SecurityEventItem])
@@ -94,6 +95,20 @@ def export_user_data(
         outcome="success",
     )
     db.commit()
+
+
+@app_router.get("/version")
+def get_android_app_version():
+    """Return latest published Android APK metadata so installed apps can prompt in-app updates."""
+    settings = get_settings()
+    return {
+        "latest_version_code": settings.android_latest_version_code,
+        "latest_version_name": settings.android_latest_version_name,
+        "apk_url": settings.android_apk_url,
+        "direct_release_apk_url": settings.android_direct_release_apk_url,
+        "release_notes": settings.android_release_notes,
+        "force_update": settings.android_force_update,
+    }
     return {
         "user": {
             "id": auth.user.id,
@@ -119,3 +134,17 @@ def delete_account(
         outcome="success",
     )
     db.commit()
+
+
+@app_router.get("/version")
+def get_android_app_version():
+    """Return latest published Android APK metadata so installed apps can prompt in-app updates."""
+    settings = get_settings()
+    return {
+        "latest_version_code": settings.android_latest_version_code,
+        "latest_version_name": settings.android_latest_version_name,
+        "apk_url": settings.android_apk_url,
+        "direct_release_apk_url": settings.android_direct_release_apk_url,
+        "release_notes": settings.android_release_notes,
+        "force_update": settings.android_force_update,
+    }

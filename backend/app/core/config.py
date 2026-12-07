@@ -98,6 +98,18 @@ class Settings(BaseSettings):
     aws_secrets_manager_secret_id: str = ""
     cloudwatch_log_group: str = "/umrn/backend"
 
+    # Android App Release Metadata
+    android_latest_version_code: int = 4
+    android_latest_version_name: str = "1.0.4"
+    android_apk_url: str = "https://mobile-recovery.13.236.98.100.sslip.io/apk"
+    android_direct_release_apk_url: str = (
+        "https://github.com/poolasimhadri0-create/phone-recovery-app/releases/download/latest/mobile-recovery.apk"
+    )
+    android_release_notes: str = (
+        "1-tap in-app APK updater, automatic UI cache refresh, and permanent app signing for future updates."
+    )
+    android_force_update: bool = False
+
     @property
     def cors_origins(self) -> List[str]:
         return [o.strip() for o in self.allowed_origins.split(",") if o.strip()]

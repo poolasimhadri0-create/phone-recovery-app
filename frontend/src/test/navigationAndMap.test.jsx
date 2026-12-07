@@ -2,7 +2,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { AppRoutes } from '../App';
-import { MapScreen } from '../core/components';
+import { AppUpdateBanner, MapScreen } from '../core/components';
+import { apiClient } from '../core/api/apiClient';
 import { envConfig } from '../core/config/env';
 import { ThemeProvider } from '../core/theme/ThemeContext';
 import { AuthProvider } from '../features/auth/AuthContext';
@@ -441,5 +442,38 @@ describe('Navigation & Map States', () => {
     expect(screen.getByRole('button', { name: 'Google Map' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Satellite' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Streets' })).toBeInTheDocument();
+  });
+
+  it('shows 1-tap in-app updater banner when Android APK is outdated and Up to date when current', async () => {
+    const origBridge = window.UmrnAndroidBridge;
+    const downloadAndInstallUpdate = vi.fn().mockReturnValue('Downloading latest Mobile Recovery APK...');
+    const apiSpy = vi.spyOn(apiClient, 'get').mockResolvedValue({
+      latest_version_code: 4,
+      latest_version_name: '1.0.4',
+      apk_url: 'https://mobile-recovery.13.236.98.100.sslip.io/apk',
+      release_notes: '1-tap in-app updater',
+    });
+
+    try {
+      window.UmrnAndroidBridge = {
+        getAppVersionJson: () => JSON.stringify({ versionCode: 3, versionName: '1.0.3' }),
+        downloadAndInstallUpdate,
+      };
+      const { rerender } = render(<AppUpdateBanner />);
+      expect(await screen.findByText(/App Update Available \(v1\.0\.4\)/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Update App Now \(v1\.0\.4\)/i }));
+      expect(downloadAndInstallUpdate).toHaveBeenCalledWith('https://mobile-recovery.13.236.98.100.sslip.io/apk');
+
+      window.UmrnAndroidBridge = {
+        getAppVersionJson: () => JSON.stringify({ versionCode: 4, versionName: '1.0.4' }),
+        downloadAndInstallUpdate,
+      };
+      rerender(<AppUpdateBanner key="current" showStatusWhenCurrent />);
+      expect(await screen.findByText(/Mobile Recovery App \(v1\.0\.4\)/i)).toBeInTheDocument();
+      expect(screen.getByText('Up to date')).toBeInTheDocument();
+    } finally {
+      window.UmrnAndroidBridge = origBridge;
+      apiSpy.mockRestore();
+    }
   });
 });

@@ -14,3 +14,9 @@
 
 # Firebase Messaging service
 -keep class com.umrn.phonerecovery.service.UmrnMessagingService { *; }
+
+# Keep WebView JavaScript bridge methods and Android components
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.umrn.phonerecovery.service.** { *; }

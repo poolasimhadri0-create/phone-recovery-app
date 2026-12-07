@@ -30,11 +30,22 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Run Android unit tests and build Debug APK
+      - name: Run Android unit tests and build signed APK
         working-directory: android
+        env:
+          UMRN_KEYSTORE_BASE64: ${{ secrets.UMRN_KEYSTORE_BASE64 }}
+          UMRN_KEYSTORE_PASS: ${{ secrets.UMRN_KEYSTORE_PASS }}
+          UMRN_KEY_ALIAS: ${{ secrets.UMRN_KEY_ALIAS }}
+          UMRN_KEY_PASS: ${{ secrets.UMRN_KEY_PASS }}
         run: |
           set -o pipefail
-          gradle testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee /tmp/gradle-build.log
+          if [ -n "$UMRN_KEYSTORE_BASE64" ]; then
+            echo "$UMRN_KEYSTORE_BASE64" | base64 --decode > /tmp/umrn-release.jks
+            export UMRN_KEYSTORE_FILE=/tmp/umrn-release.jks
+            gradle testDebugUnitTest assembleRelease --no-daemon 2>&1 | tee /tmp/gradle-build.log
+          else
+            gradle testDebugUnitTest assembleDebug --no-daemon 2>&1 | tee /tmp/gradle-build.log
+          fi
 
       - name: Surface Gradle failure summary
         if: failure()
@@ -43,7 +54,12 @@ jobs:
           grep -A 4 "What went wrong:" /tmp/gradle-build.log | head -n 4 | while IFS= read -r line; do echo "::error::${line}"; done
 
       - name: Package Mobile Recovery APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk mobile-recovery.apk
+        run: |
+          if [ -f android/app/build/outputs/apk/release/app-release.apk ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk mobile-recovery.apk
+          else
+            cp android/app/build/outputs/apk/debug/app-debug.apk mobile-recovery.apk
+          fi
 
       - name: Upload Mobile Recovery APK Artifact
         uses: actions/upload-artifact@v4

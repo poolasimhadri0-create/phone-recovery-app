@@ -12,8 +12,8 @@ android {
         applicationId = "com.umrn.phonerecovery"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.3"
+        versionCode = 4
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -23,13 +23,26 @@ android {
         buildConfigField("boolean", "USE_DEV_OTP_AUTH", "false")
     }
 
+    val releaseKeystorePath = System.getenv("UMRN_KEYSTORE_FILE")
+    if (!releaseKeystorePath.isNullOrBlank() && file(releaseKeystorePath).exists()) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("UMRN_KEYSTORE_PASS")
+                keyAlias = System.getenv("UMRN_KEY_ALIAS")
+                keyPassword = System.getenv("UMRN_KEY_PASS")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = true
+            isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             buildConfigField("boolean", "USE_DEV_OTP_AUTH", "false")
         }
     }
