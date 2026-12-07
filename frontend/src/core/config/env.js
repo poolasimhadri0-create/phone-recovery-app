@@ -84,6 +84,9 @@ export const API_ENDPOINTS = {
     `/api/v1/devices/${encodeURIComponent(deviceId)}/cancel-lost-mode`,
 
   ASSISTANT_CHAT: '/api/v1/assistant/chat',
+  ASSISTANT_VOICE_SESSION: '/api/v1/assistant/voice/session',
+  ASSISTANT_VOICE_TURN: '/api/v1/assistant/voice/turn',
+  ASSISTANT_VOICE_TOOL: '/api/v1/assistant/voice/tool',
   SECURITY_EVENTS: '/api/v1/security/events',
   SECURITY_NOTIFICATION_SETTINGS: '/api/v1/security/notification-settings',
   DISCOVERY_DEVICE_REPORTS: (deviceId) => `/api/v1/discovery/devices/${encodeURIComponent(deviceId)}`,

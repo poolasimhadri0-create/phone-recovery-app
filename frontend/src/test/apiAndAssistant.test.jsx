@@ -271,4 +271,72 @@ describe('API Integration, Permissions & AI Assistant Chat', () => {
       tokenManager.clearSession();
     }
   });
+
+  it('opens Human AI Voice Call screen, runs voice turn, and syncs transcript to chat', async () => {
+    tokenManager.setSession({ accessToken: 'voice-tok', user: { id: 'u1', phone: '+919999999999' } });
+    const devSpy = vi.spyOn(repositories, 'getDeviceRepository').mockReturnValue({
+      listDevices: vi.fn().mockResolvedValue([
+        { deviceId: 'DEV-VOICE-1', deviceName: 'OPPO Voice Phone', online: true },
+      ]),
+    });
+    const createVoiceSession = vi.fn().mockResolvedValue({
+      conversation_id: 'conv-voice-1',
+      mode: 'indian_neural_call',
+      voice: 'te-IN-ShrutiNeural',
+      greeting_text: 'Hi! Nenu mee Mobile Recovery friend ni.',
+      greeting_audio_base64: null,
+    });
+    const sendVoiceTurn = vi.fn().mockResolvedValue({
+      conversation_id: 'conv-voice-1',
+      reply: 'Live GPS ping pampinchanu — mee OPPO Voice Phone BTM Layout daggarlo undhi.',
+      spoken_text: 'Live GPS ping pampinchanu.',
+      voice_used: 'te-IN-ShrutiNeural',
+      audio_base64: null,
+      maps_url: 'https://maps.google.com/?q=12.916200,77.607600',
+    });
+    const astSpy = vi.spyOn(repositories, 'getAssistantRepository').mockReturnValue({
+      sendMessage: vi.fn(),
+      createVoiceSession,
+      sendVoiceTurn,
+      executeVoiceTool: vi.fn(),
+    });
+
+    try {
+      render(
+        <ThemeProvider>
+          <AuthProvider>
+            <MemoryRouter initialEntries={['/assistant']}>
+              <AiAssistantScreen />
+            </MemoryRouter>
+          </AuthProvider>
+        </ThemeProvider>
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: /Call AI Partner/i }));
+      expect(await screen.findByRole('dialog', { name: /Human AI Voice Call/i })).toBeInTheDocument();
+      await waitFor(() => {
+        expect(createVoiceSession).toHaveBeenCalledWith(
+          expect.objectContaining({ deviceId: 'DEV-VOICE-1' })
+        );
+      });
+      expect(await screen.findByText(/Nenu mee Mobile Recovery friend ni/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Ping Live GPS/i }));
+      await waitFor(() => {
+        expect(sendVoiceTurn).toHaveBeenCalledWith(
+          expect.objectContaining({ message: 'Na phone ping chey', deviceId: 'DEV-VOICE-1' })
+        );
+      });
+      const matches = await screen.findAllByText(/BTM Layout daggarlo undhi/i);
+      expect(matches.length).toBeGreaterThanOrEqual(2);
+
+      fireEvent.click(screen.getByRole('button', { name: /End Voice Call/i }));
+      expect(screen.queryByRole('dialog', { name: /Human AI Voice Call/i })).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /maps\.google\.com/i })).toBeInTheDocument();
+    } finally {
+      devSpy.mockRestore();
+      astSpy.mockRestore();
+      tokenManager.clearSession();
+    }
+  });
 });

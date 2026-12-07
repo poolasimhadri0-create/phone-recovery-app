@@ -183,6 +183,29 @@ class SecurityRepository:
         self.db.flush()
         return row
 
+    def list_ai_turns(
+        self,
+        *,
+        user_id: str,
+        conversation_id: str,
+        limit: int = 12,
+    ) -> list[AIConversation]:
+        rows = list(
+            self.db.execute(
+                select(AIConversation)
+                .where(
+                    AIConversation.user_id == user_id,
+                    AIConversation.conversation_id == conversation_id,
+                )
+                .order_by(AIConversation.created_at.desc())
+                .limit(limit)
+            )
+            .scalars()
+            .all()
+        )
+        rows.reverse()
+        return rows
+
     def create_discovery_report(self, report: OfflineDiscoveryReport) -> OfflineDiscoveryReport:
         self.db.add(report)
         self.db.flush()

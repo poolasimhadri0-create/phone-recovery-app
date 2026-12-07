@@ -8,6 +8,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
@@ -65,6 +68,9 @@ class MainActivity : ComponentActivity() {
     private var webViewRef: WebView? = null
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCallback: GeolocationPermissions.Callback? = null
+    private var pendingWebPermRequest: PermissionRequest? = null
+    private var pendingVoiceLangTag: String? = null
+    private var speechRecognizer: SpeechRecognizer? = null
     private var loadErrorMessage by mutableStateOf<String?>(null)
     private var isLoading by mutableStateOf(true)
 
@@ -99,6 +105,26 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { _ ->
         // Background GPS worker runs whenever OS grants background access
+    }
+
+    private val audioPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        pendingWebPermRequest?.let { req ->
+            if (granted) {
+                req.grant(req.resources)
+            } else {
+                req.deny()
+            }
+        }
+        pendingWebPermRequest = null
+        val queuedLang = pendingVoiceLangTag
+        pendingVoiceLangTag = null
+        if (granted && !queuedLang.isNullOrBlank()) {
+            startNativeSpeechRecognizer(queuedLang)
+        } else if (!granted && !queuedLang.isNullOrBlank()) {
+            notifyWebSpeechState("error", "Microphone permission denied. Please allow mic access.")
+        }
     }
 
     inner class UmrnAndroidBridge {
@@ -337,6 +363,37 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun hasVoiceSupport(): Boolean {
+            return SpeechRecognizer.isRecognitionAvailable(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun startVoiceListen(langTag: String?) {
+            val chosenLang = langTag?.trim().takeUnless { it.isNullOrBlank() } ?: "en-IN"
+            runOnUiThread {
+                val micGranted = ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!micGranted) {
+                    pendingVoiceLangTag = chosenLang
+                    audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                } else {
+                    startNativeSpeechRecognizer(chosenLang)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun stopVoiceListen() {
+            runOnUiThread {
+                runCatching { speechRecognizer?.stopListening() }
+                runCatching { speechRecognizer?.cancel() }
+                notifyWebSpeechState("ended", "")
+            }
+        }
+
+        @JavascriptInterface
         fun downloadAndInstallUpdate(apkUrl: String?): String {
             val fallbackUrl = BuildConfig.API_BASE_URL.trimEnd('/') + "/apk"
             val targetUrl = apkUrl?.trim().takeUnless { it.isNullOrBlank() } ?: fallbackUrl
@@ -508,6 +565,91 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED
         ) {
             backgroundPermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
+    }
+
+    private fun notifyWebSpeechState(status: String, text: String) {
+        val payload = org.json.JSONObject().apply {
+            put("status", status)
+            put("text", text)
+        }.toString()
+        runOnUiThread {
+            webViewRef?.evaluateJavascript(
+                "window.__umrnSpeechState && window.__umrnSpeechState($payload);",
+                null
+            )
+        }
+    }
+
+    private fun startNativeSpeechRecognizer(langTag: String) {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            notifyWebSpeechState("error", "Speech recognition service unavailable on this device.")
+            return
+        }
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    notifyWebSpeechState("listening", "")
+                }
+
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+
+                override fun onEndOfSpeech() {
+                    notifyWebSpeechState("processing", "")
+                }
+
+                override fun onError(error: Int) {
+                    val msg = when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH,
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no_speech"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required."
+                        else -> "voice_retry"
+                    }
+                    notifyWebSpeechState("error", msg)
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val best = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                        .trim()
+                    if (best.isNotEmpty()) {
+                        notifyWebSpeechState("final", best)
+                    } else {
+                        notifyWebSpeechState("error", "no_speech")
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                        .trim()
+                    if (partial.isNotEmpty()) {
+                        notifyWebSpeechState("partial", partial)
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+
+        val recIntent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, langTag)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, langTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L)
+        }
+        runCatching {
+            speechRecognizer?.startListening(recIntent)
+        }.onFailure {
+            notifyWebSpeechState("error", "Unable to start microphone listener.")
         }
     }
 
@@ -689,12 +831,24 @@ class MainActivity : ComponentActivity() {
                                         }
 
                                         override fun onPermissionRequest(request: PermissionRequest?) {
-                                            val reqHost = request?.origin?.host.orEmpty()
+                                            val req = request ?: return
+                                            val reqHost = req.origin?.host.orEmpty()
                                             val appHost = Uri.parse(homeUrl).host.orEmpty()
-                                            if (reqHost == appHost) {
-                                                request?.grant(request.resources)
+                                            if (reqHost != appHost) {
+                                                req.deny()
+                                                return
+                                            }
+                                            val needsMic = req.resources?.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) == true
+                                            val micGranted = ContextCompat.checkSelfPermission(
+                                                this@MainActivity,
+                                                Manifest.permission.RECORD_AUDIO
+                                            ) == PackageManager.PERMISSION_GRANTED
+                                            if (needsMic && !micGranted) {
+                                                pendingWebPermRequest?.deny()
+                                                pendingWebPermRequest = req
+                                                audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                             } else {
-                                                request?.deny()
+                                                req.grant(req.resources)
                                             }
                                         }
                                     }
@@ -747,5 +901,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        runCatching { speechRecognizer?.destroy() }
+        speechRecognizer = null
+        super.onDestroy()
     }
 }

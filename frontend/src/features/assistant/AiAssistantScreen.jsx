@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Sparkles, Trash2 } from 'lucide-react';
+import { Bot, PhoneCall, Sparkles, Trash2 } from 'lucide-react';
 import {
   ChatBubble,
   ChatInput,
   ConfirmationDialog,
+  PrimaryButton,
   SecondaryButton,
   StatusBadge,
 } from '../../core/components';
 import { AppShell } from '../../core/navigation/AppShell';
 import { getAssistantRepository, getDeviceRepository } from '../../data/repositories';
+import { HumanVoiceCallModal } from './HumanVoiceCallModal';
 
 const CHAT_STORAGE_KEY = 'umrn_ai_assistant_history';
 
@@ -34,6 +36,7 @@ export function AiAssistantScreen() {
   const [devices, setDevices] = useState([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
+  const [callOpen, setCallOpen] = useState(false);
 
   const endRef = useRef(null);
 
@@ -141,13 +144,18 @@ export function AiAssistantScreen() {
   return (
     <AppShell
       title="AI Recovery Partner"
-      subtitle="Human-like live location & address tracker"
+      subtitle="Human voice call & live phone tracker"
       rightAction={
-        messages.length > 0 && (
-          <SecondaryButton size="sm" icon={Trash2} onClick={() => setConfirmClear(true)}>
-            Clear
-          </SecondaryButton>
-        )
+        <div className="umrn-row" style={{ gap: 6 }}>
+          <PrimaryButton size="sm" icon={PhoneCall} onClick={() => setCallOpen(true)}>
+            Call AI
+          </PrimaryButton>
+          {messages.length > 0 && (
+            <SecondaryButton size="sm" icon={Trash2} onClick={() => setConfirmClear(true)}>
+              Clear
+            </SecondaryButton>
+          )}
+        </div>
       }
     >
       <div
@@ -206,8 +214,13 @@ export function AiAssistantScreen() {
                   Hi! How can I help you today?
                 </h2>
                 <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                  Chat naturally like a friend in English or Tenglish — say &ldquo;Hi&rdquo;, &ldquo;Ela unnav?&rdquo;, or ask &ldquo;Na phone ekkada undhi?&rdquo;.
+                  Chat naturally like a friend in English or Tenglish — say &ldquo;Hi&rdquo;, &ldquo;Ela unnav?&rdquo;, or tap <strong>Call AI</strong> to speak on a live voice call.
                 </p>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'center' }}>
+                <PrimaryButton size="sm" icon={PhoneCall} onClick={() => setCallOpen(true)}>
+                  Call AI Partner (Telugu / English)
+                </PrimaryButton>
               </div>
             </div>
           )}
@@ -258,6 +271,23 @@ export function AiAssistantScreen() {
         destructive
         onConfirm={handleClear}
         onCancel={() => setConfirmClear(false)}
+      />
+
+      <HumanVoiceCallModal
+        open={callOpen}
+        deviceId={selectedDeviceId || null}
+        deviceName={devices.find((d) => d.deviceId === selectedDeviceId)?.deviceName || null}
+        onClose={() => setCallOpen(false)}
+        onTranscriptTurn={(userText, aiText, mapsUrl) => {
+          const replyWithMap =
+            mapsUrl && !aiText.includes('http') ? `${aiText}\nMap: ${mapsUrl}` : aiText;
+          const ts = Date.now();
+          setMessages((prev) => [
+            ...prev,
+            { id: `usr-call-${ts}`, role: 'user', content: userText, status: 'sent' },
+            { id: `ast-call-${ts + 1}`, role: 'assistant', content: replyWithMap, status: 'sent' },
+          ]);
+        }}
       />
     </AppShell>
   );

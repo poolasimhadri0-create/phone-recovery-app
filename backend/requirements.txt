@@ -13,5 +13,6 @@ httpx==0.28.1
 piwapp==0.1.1
 boto3==1.37.24
 python-multipart==0.0.20
+edge-tts>=7.0.0
 pytest==8.3.5
 pytest-asyncio==0.26.0

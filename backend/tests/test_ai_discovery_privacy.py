@@ -243,8 +243,74 @@ def test_app_version_metadata_endpoint(client):
     resp = client.get("/api/v1/app/version")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["latest_version_code"] >= 4
-    assert data["latest_version_name"] == "1.0.4"
+    assert data["latest_version_code"] >= 5
+    assert data["latest_version_name"] == "1.0.5"
     assert data["apk_url"].endswith("/apk")
     assert "direct_release_apk_url" in data
     assert data["force_update"] is False
+
+
+def test_human_voice_call_session_tools_and_spoken_turn(client, monkeypatch):
+    async def fake_synth(text: str, voice_pref: str = "auto"):
+        return "ZmFrZS1tcDMtYXVkaW8=", "te-IN-ShrutiNeural" if "te" in voice_pref else "en-IN-NeerjaExpressiveNeural"
+
+    monkeypatch.setattr("app.services.assistant_service.synthesize_speech_base64", fake_synth)
+
+    token_a = _register_user(client, "firebase-token-user-a")
+    token_b = _register_user(client, "firebase-token-user-b")
+    _, pub_pem = generate_ed25519_pem_pair()
+
+    enroll = client.post(
+        "/api/v1/devices/enroll",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"device_name": "OPPO Voice Phone", "public_key": pub_pem},
+    )
+    assert enroll.status_code == 201
+    device_id = enroll.json()["device_id"]
+
+    # Session start returns warm Telugu greeting + audio + tool definitions
+    sess = client.post(
+        "/api/v1/assistant/voice/session",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"device_id": device_id, "voice_pref": "te-IN", "prefer_realtime": False},
+    )
+    assert sess.status_code == 200
+    sdata = sess.json()
+    assert sdata["mode"] == "indian_neural_call"
+    assert sdata["voice"] == "te-IN-ShrutiNeural"
+    assert sdata["greeting_audio_base64"] == "ZmFrZS1tcDMtYXVkaW8="
+    assert any(t["name"] == "enable_lost_mode" for t in sdata["tools"])
+
+    # Spoken turn triggers Lost Mode tool naturally and returns conversational audio + text
+    turn = client.post(
+        "/api/v1/assistant/voice/turn",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={
+            "message": "Na phone lost mode on chey",
+            "device_id": device_id,
+            "conversation_id": sdata["conversation_id"],
+            "voice_pref": "te-IN",
+        },
+    )
+    assert turn.status_code == 200
+    tdata = turn.json()
+    assert tdata["action_taken"] == "enable_lost_mode"
+    assert tdata["audio_base64"] == "ZmFrZS1tcDMtYXVkaW8="
+    assert "Lost Mode" in tdata["spoken_text"]
+    assert "https://" not in tdata["spoken_text"]
+
+    # Direct voice tool execution cancels Lost Mode cleanly, while cross-user is blocked (403)
+    cancel_ok = client.post(
+        "/api/v1/assistant/voice/tool",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"tool_name": "cancel_lost_mode", "device_id": device_id},
+    )
+    assert cancel_ok.status_code == 200
+    assert cancel_ok.json()["ok"] is True
+
+    cross_tool = client.post(
+        "/api/v1/assistant/voice/tool",
+        headers={"Authorization": f"Bearer {token_b}"},
+        json={"tool_name": "ping_live_gps", "device_id": device_id},
+    )
+    assert cross_tool.status_code == 403

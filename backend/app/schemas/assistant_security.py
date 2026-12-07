@@ -14,6 +14,7 @@ class AssistantChatRequest(BaseModel):
     device_id: Optional[str] = Field(default=None, max_length=40)
     conversation_id: Optional[str] = Field(default=None, max_length=64)
     history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=10)
+    voice_mode: bool = False
 
 
 class AssistantChatResponse(BaseModel):
@@ -23,6 +24,65 @@ class AssistantChatResponse(BaseModel):
     context_device_id: Optional[str] = None
     freshness_note: Optional[str] = None
     fallback_used: bool = False
+    action_taken: Optional[str] = None
+    maps_url: Optional[str] = None
+
+
+class VoiceSessionRequest(BaseModel):
+    device_id: Optional[str] = Field(default=None, max_length=40)
+    voice_pref: str = Field(default="auto", max_length=24)
+    prefer_realtime: bool = False
+
+
+class VoiceSessionResponse(BaseModel):
+    conversation_id: str
+    mode: Literal["openai_realtime", "indian_neural_call"]
+    realtime_supported: bool = False
+    client_secret: Optional[str] = None
+    model: Optional[str] = None
+    voice: str
+    greeting_text: str
+    greeting_audio_base64: Optional[str] = None
+    greeting_audio_mime: str = "audio/mpeg"
+    context_device_id: Optional[str] = None
+    device_name: Optional[str] = None
+    tools: list[dict] = Field(default_factory=list)
+    realtime_fallback_reason: Optional[str] = None
+
+
+class VoiceTurnRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=1000)
+    device_id: Optional[str] = Field(default=None, max_length=40)
+    conversation_id: Optional[str] = Field(default=None, max_length=64)
+    voice_pref: str = Field(default="auto", max_length=24)
+    history: list[ChatHistoryMessage] = Field(default_factory=list, max_length=10)
+
+
+class VoiceTurnResponse(BaseModel):
+    conversation_id: str
+    reply: str
+    spoken_text: str
+    provider: str
+    voice_used: str
+    audio_base64: Optional[str] = None
+    audio_mime: str = "audio/mpeg"
+    context_device_id: Optional[str] = None
+    action_taken: Optional[str] = None
+    maps_url: Optional[str] = None
+
+
+class VoiceToolRequest(BaseModel):
+    tool_name: Literal["ping_live_gps", "enable_lost_mode", "cancel_lost_mode", "get_movement_story", "check_sms_backup"]
+    device_id: Optional[str] = Field(default=None, max_length=40)
+    lock_message: Optional[str] = Field(default=None, max_length=240)
+    contact_phone: Optional[str] = Field(default=None, max_length=32)
+
+
+class VoiceToolResponse(BaseModel):
+    tool_name: str
+    ok: bool
+    summary: str
+    data: dict = Field(default_factory=dict)
 
 
 class RegisterPushTokenRequest(BaseModel):

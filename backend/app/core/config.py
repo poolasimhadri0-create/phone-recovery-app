@@ -71,13 +71,18 @@ class Settings(BaseSettings):
     smtp_from_name: str = "PHONE RECOVERY UMRN"
     smtp_use_tls: bool = True
 
-    # AI Assistant
+    # AI Assistant & Human Voice Call
     ai_provider: str = "openai_compatible"
     ai_api_base_url: str = "https://api.openai.com/v1"
     ai_api_key: str = ""
     ai_model: str = "gpt-4o-mini"
     ai_timeout_seconds: float = 12.0
     ai_max_output_tokens: int = 450
+    voice_realtime_model: str = "gpt-realtime-mini"
+    voice_realtime_voice: str = "coral"
+    voice_indian_en: str = "en-IN-NeerjaExpressiveNeural"
+    voice_indian_te: str = "te-IN-ShrutiNeural"
+    voice_indian_male: str = "en-IN-PrabhatNeural"
 
     # Location & Retention Policies
     location_live_minutes: int = 2
@@ -99,14 +104,14 @@ class Settings(BaseSettings):
     cloudwatch_log_group: str = "/umrn/backend"
 
     # Android App Release Metadata
-    android_latest_version_code: int = 4
-    android_latest_version_name: str = "1.0.4"
+    android_latest_version_code: int = 5
+    android_latest_version_name: str = "1.0.5"
     android_apk_url: str = "https://mobile-recovery.13.236.98.100.sslip.io/apk"
     android_direct_release_apk_url: str = (
         "https://github.com/poolasimhadri0-create/phone-recovery-app/releases/download/latest/mobile-recovery.apk"
     )
     android_release_notes: str = (
-        "1-tap in-app APK updater, automatic UI cache refresh, and permanent app signing for future updates."
+        "Human AI Voice Call (Indian/Telugu neural voice & realtime mode), AI action tools (GPS ping & Lost Mode), and mic permissions."
     )
     android_force_update: bool = False
 
