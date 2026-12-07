@@ -335,3 +335,10 @@ def test_general_chatgpt_agent_mode_answers_non_phone_queries(client):
     )
     assert pct_resp.status_code == 200
     assert "360" in pct_resp.json()["reply"]
+
+    # Words like "simple", "enable", or "shopping" must NOT trigger phone recovery mode
+    from app.integrations.ai.general_agent_tools import is_device_recovery_query
+
+    assert is_device_recovery_query("Python loop ante enti simple Tenglish lo cheppu") is False
+    assert is_device_recovery_query("Help me write a shopping list to enable healthy habits") is False
+    assert is_device_recovery_query("What if my SIM card is removed?") is True

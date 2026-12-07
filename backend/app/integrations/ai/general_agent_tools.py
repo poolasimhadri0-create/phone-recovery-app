@@ -54,10 +54,16 @@ _SAFE_BINOPS = {
 _SAFE_UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
 
 
+_DEVICE_RECOVERY_PATTERN = re.compile(
+    r"\b(" + "|".join(re.escape(k) for k in _DEVICE_RECOVERY_KEYWORDS) + r")\b",
+    flags=re.IGNORECASE,
+)
+
+
 def is_device_recovery_query(text: str) -> bool:
     """Return True only when the user is asking about their phone, location, SIM, or recovery."""
     low = (text or "").lower()
-    if any(kw in low for kw in _DEVICE_RECOVERY_KEYWORDS):
+    if _DEVICE_RECOVERY_PATTERN.search(low):
         return True
     return bool(re.search(r"\b(device|phone|mobile)\b.*\b(where|location|offline|online|track|find|lost)\b", low))
 

@@ -65,6 +65,12 @@ _RECOVERY_TOPIC_HINTS = (
 )
 
 
+_RECOVERY_TOPIC_PATTERN = re.compile(
+    r"\b(" + "|".join(re.escape(tok) for tok in _RECOVERY_TOPIC_HINTS) + r")\b",
+    flags=re.IGNORECASE,
+)
+
+
 def _prefers_tenglish(text: str) -> bool:
     low = (text or "").lower()
     return any(tok in low for tok in _TENGLISH_HINTS)
@@ -73,7 +79,7 @@ def _prefers_tenglish(text: str) -> bool:
 def _build_friendly_chat_reply(user_message: str, device_name: Optional[str]) -> Optional[str]:
     low = re.sub(r"[^\w\s?']", " ", (user_message or "").lower()).strip()
     tenglish = _prefers_tenglish(user_message)
-    has_recovery_topic = any(tok in low for tok in _RECOVERY_TOPIC_HINTS)
+    has_recovery_topic = bool(_RECOVERY_TOPIC_PATTERN.search(low))
 
     # Do not hijack questions specifically about tracking/location/SIM/phone issues
     if has_recovery_topic and not re.search(r"\b(ela unnav|ela unavu|bagunnava|how are you)\b", low):
@@ -207,7 +213,7 @@ def build_deterministic_fallback(
                 f"No location coordinates are recorded yet for {device_name}. Phone offline/unlinked lo undi — Net ON ayina ventane or Bluetooth Crowd / Offline SMS dwara track cheyochu."
             )
 
-        if "sim" in user_message.lower():
+        if re.search(r"\bsim\b", user_message.lower()):
             lines.append(
                 "• SIM teesesthe: Immediate ga carrier customer care ki call chesi SIM block cheyandi, Lost Mode ON pettukondi so thief Wi-Fi connect chesina phone lock & location vasthundhi."
             )
@@ -252,7 +258,7 @@ def build_deterministic_fallback(
             f"No location coordinates are recorded yet for {device_name}. As soon as the phone connects to Wi-Fi/cellular data or is detected by Bluetooth Crowd, UMRN will capture its coordinates."
         )
 
-    if "sim" in user_message.lower():
+    if re.search(r"\bsim\b", user_message.lower()):
         lines.append(
             "• If your SIM was removed: contact your mobile carrier immediately to suspend the SIM, keep Lost Mode active so Wi-Fi check-ins still lock the phone, and never share your OTP or recovery codes."
         )
@@ -350,7 +356,7 @@ def build_voice_spoken_reply(
                 f"I do not see any recorded coordinates for {device_name} yet. As soon as it connects or receives an offline locate SMS, I will share the spot."
             )
 
-    if "sim" in (user_message or "").lower():
+    if re.search(r"\bsim\b", (user_message or "").lower()):
         if tenglish:
             parts.append("SIM theesesthe ventane operator ki call chesi SIM block cheyandi mariyu Lost Mode on lo unchandi.")
         else:
@@ -478,7 +484,7 @@ class AIAssistantClient:
                             json={
                                 "model": model_name,
                                 "messages": messages,
-                                "max_tokens": 240 if voice_mode else settings.ai_max_output_tokens,
+                                "max_tokens": 900 if voice_mode else settings.ai_max_output_tokens,
                                 "temperature": 0.65 if not recovery_query else (0.4 if voice_mode else 0.25),
                             },
                         )

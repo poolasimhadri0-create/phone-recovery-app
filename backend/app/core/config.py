@@ -80,7 +80,7 @@ class Settings(BaseSettings):
     backup_ai_api_key: str = ""
     backup_ai_model: str = ""
     ai_timeout_seconds: float = 25.0
-    ai_max_output_tokens: int = 1200
+    ai_max_output_tokens: int = 2048
     voice_realtime_model: str = "gpt-realtime-mini"
     voice_realtime_voice: str = "coral"
     voice_indian_en: str = "en-IN-NeerjaExpressiveNeural"
