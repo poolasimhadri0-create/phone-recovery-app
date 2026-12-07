@@ -76,8 +76,11 @@ class Settings(BaseSettings):
     ai_api_base_url: str = "https://api.openai.com/v1"
     ai_api_key: str = ""
     ai_model: str = "gpt-4o-mini"
-    ai_timeout_seconds: float = 12.0
-    ai_max_output_tokens: int = 450
+    backup_ai_api_base_url: str = ""
+    backup_ai_api_key: str = ""
+    backup_ai_model: str = ""
+    ai_timeout_seconds: float = 25.0
+    ai_max_output_tokens: int = 1200
     voice_realtime_model: str = "gpt-realtime-mini"
     voice_realtime_voice: str = "coral"
     voice_indian_en: str = "en-IN-NeerjaExpressiveNeural"

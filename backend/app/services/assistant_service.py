@@ -9,6 +9,7 @@ from app.integrations.ai.ai_client import (
     ai_client,
     build_realtime_instructions,
 )
+from app.integrations.ai.general_agent_tools import is_device_recovery_query
 from app.integrations.ai.voice_client import (
     clean_text_for_speech,
     create_realtime_client_secret,
@@ -416,10 +417,22 @@ class AssistantService:
             else:
                 action_result = {"tool": detected_intent, "ok": tool_res.ok, "summary": tool_res.summary}
 
-        context_summary = await self._build_device_context(
-            owner_id=owner_id,
-            device=device,
-            low_msg=req.message.lower(),
+        context_summary = (
+            await self._build_device_context(
+                owner_id=owner_id,
+                device=device,
+                low_msg=req.message.lower(),
+            )
+            if (is_device_recovery_query(req.message) or detected_intent is not None)
+            else {
+                "device_id": device.device_id if device else None,
+                "device_name": device.display_name if device else None,
+                "online": False,
+                "lost_mode_enabled": False,
+                "freshness": "UNAVAILABLE",
+                "latitude": None,
+                "longitude": None,
+            }
         )
 
         history_dicts = [{"role": h.role, "content": h.content} for h in req.history]
@@ -427,6 +440,7 @@ class AssistantService:
             past = self.security_repo.list_ai_turns(user_id=owner_id, conversation_id=conversation_id, limit=8)
             history_dicts = [{"role": r.role, "content": r.content} for r in past if r.role in ("user", "assistant")]
 
+        is_recovery = is_device_recovery_query(req.message) or detected_intent is not None
         reply, provider, fallback_used = await ai_client.generate_reply(
             user_message=req.message,
             context_summary=context_summary,
@@ -434,6 +448,7 @@ class AssistantService:
             voice_mode=req.voice_mode,
             action_result=action_result,
             movement_story=movement_story,
+            is_recovery=is_recovery,
         )
 
         if not req.voice_mode and action_result and action_result.get("summary") and action_result["summary"] not in reply:
@@ -501,9 +516,9 @@ class AssistantService:
 
         is_telugu_pref = (req.voice_pref or "").lower().startswith("te")
         if is_telugu_pref:
-            greeting = f"Hi! Nenu mee Mobile Recovery friend ni. Em bhayapadakandi — mee {dev_name} gurinchi em help cheyalo cheppandi."
+            greeting = "Hi! Nenu mee AI Friend ni. Meeru em adagalanna — coding, study, emails, leda mee phone location gurinchi — free ga matladandi!"
         else:
-            greeting = f"Hi! I'm your Mobile Recovery partner. Don't worry — I'm checking on {dev_name}. What would you like me to do?"
+            greeting = f"Hi! I'm your AI Partner. Ask me anything at all — coding, writing, daily questions, or tracking {dev_name}!"
 
         rt_data = {"supported": False, "reason": None}
         if req.prefer_realtime:

@@ -5,6 +5,11 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.integrations.ai.general_agent_tools import (
+    is_device_recovery_query,
+    try_live_knowledge_lookup,
+    try_safe_math,
+)
 
 logger = get_logger("umrn.integrations.ai")
 
@@ -16,16 +21,14 @@ INJECTION_PATTERNS = [
 ]
 
 SYSTEM_POLICY = (
-    "You are the warm, friendly, caring human recovery partner for PHONE RECOVERY UMRN. "
-    "If the user simply greets you (e.g. 'Hi', 'Hello', 'Ela unnav?'), respond warmly and naturally first "
-    "(e.g. 'Hi! How can I help you today?' or 'Nenu chala bagunnanu! Meeku ela help cheyali?') without dumping technical status unless asked. "
-    "When they ask about their phone, location, or recovery, use their language (English or Tenglish), "
-    "state the exact address, coordinates, Google Maps link, and exact timing from context.\n"
-    "Strictly follow these safety rules:\n"
-    "1. Only discuss the authorized user's selected device context provided by the backend.\n"
-    "2. Never invent coordinates, addresses, or claim a location is live when it is STALE or UNAVAILABLE.\n"
-    "3. Explain clearly when a device is offline or when a SIM card is removed.\n"
-    "4. Never disclose other users' data or secrets, and use only authorized tool action outcomes from context."
+    "You are UMRN AI — a versatile, warm, intelligent human-like AI Agent (just like ChatGPT) inside the Mobile Recovery app. "
+    "You help users with EVERYTHING: general questions, coding & debugging, writing emails/letters/resumes, math, studying, translation "
+    "(English, Telugu, Tenglish, Hindi), brainstorming, daily life advice, AND smartphone recovery when asked.\n"
+    "Rules:\n"
+    "1. When the user asks a general question (not about their phone or location), answer directly, clearly, and thoroughly like ChatGPT — DO NOT bring up phone GPS or recovery status unnecessarily.\n"
+    "2. Match the user's language naturally (English, Telugu, or Tenglish) and stay warm and conversational.\n"
+    "3. When the user specifically asks about their phone, location, SIM, Bluetooth, offline SMS, or Lost Mode, use only the authorized device context provided by the backend — never invent coordinates or claim STALE/UNAVAILABLE locations are live.\n"
+    "4. Never disclose other users' data or system secrets."
 )
 
 
@@ -37,12 +40,13 @@ def build_realtime_instructions(context_summary: dict, voice_pref: str = "auto")
     )
     return (
         f"{SYSTEM_POLICY}\n"
-        f"VOICE CALL RULES (CRITICAL): You are currently on a live voice phone call with the user. "
+        f"VOICE CALL RULES (CRITICAL): You are currently on a live voice phone call with the user, acting like a helpful human ChatGPT friend. "
         f"{lang_hint} "
-        "Keep every reply short, calm, empathetic, and natural (2 to 3 spoken sentences max) like a caring human friend on a call. "
-        "NEVER read out raw https URLs, bullet symbols, or long latitude/longitude numbers aloud — just say the street/area name and how many minutes ago it was seen, and tell them you've updated the map/chat on screen. "
-        "If the caller asks to locate, ping, check movement history, or lock/unlock Lost Mode, invoke the corresponding function tool first before answering.\n"
-        f"Authorized device context: {context_summary}"
+        "Answer ANY question they ask (general knowledge, coding concepts, writing ideas, daily help, OR phone tracking). "
+        "Keep every reply concise, natural, and conversational (2 to 4 spoken sentences) like a real human speaking on a call. "
+        "NEVER read out raw https URLs, markdown stars, or long latitude/longitude numbers aloud. "
+        "If the caller asks to locate, ping, check movement history, or lock/unlock Lost Mode on their phone, invoke the corresponding function tool first.\n"
+        f"Optional authorized device context (only use if they ask about their phone): {context_summary}"
     )
 
 _TENGLISH_HINTS = (
@@ -108,12 +112,12 @@ def _build_friendly_chat_reply(user_message: str, device_name: Optional[str]) ->
     if re.search(r"\b(who are you|what can you do|nuvvu evaru|em chesthav)\b", low):
         if tenglish:
             return (
-                f"Nenu mee friendly Mobile Recovery AI Partner ni! 😊 "
-                f"Meeru 'Na phone ekkada undhi?' ani adigithe nenu mee {dev_label} exact location address & timing track chesi chepthanu, mariyu phone offline/SIM poyina help chesthanu."
+                f"Nenu mee ChatGPT-style Human AI Agent ni! 😊 Coding, emails, study doubts, Telugu/English translation, "
+                f"daily questions — anni chesthanu. Alage mee {dev_label} track cheyali anna naku adagochu!"
             )
         return (
-            f"I'm your friendly Mobile Recovery AI Partner! 😊 "
-            f"Just ask 'Where is my phone?' anytime and I'll check {dev_label}'s exact address, timing, and recovery options for you."
+            f"I'm your all-in-one Human AI Agent! 😊 You can ask me anything like ChatGPT — writing emails, coding help, "
+            f"study topics, math, translations, general knowledge — plus track or protect {dev_label} anytime."
         )
 
     if re.fullmatch(r"(ok|okay|kk|nice|super|great|cool|good|sari|sare|alage)", low):
@@ -137,7 +141,7 @@ def validate_ai_output(text: str, allowed_device_id: Optional[str]) -> str:
     safe = re.sub(r"sk-[A-Za-z0-9]{16,}", "[REDACTED]", text).strip()
     if not safe:
         return "Unable to generate a recovery response right now. Please check your device status on the Recover tab."
-    return safe[:2000]
+    return safe[:4000]
 
 
 def build_deterministic_fallback(
@@ -355,6 +359,46 @@ def build_voice_spoken_reply(
     return " ".join(parts).strip()
 
 
+async def _build_general_agent_fallback(
+    *,
+    user_message: str,
+    device_name: Optional[str],
+    quota_exhausted: bool = False,
+) -> str:
+    friendly = _build_friendly_chat_reply(user_message, device_name)
+    if friendly is not None:
+        return friendly
+
+    math_ans = try_safe_math(user_message)
+    if math_ans is not None:
+        return math_ans
+
+    wiki_ans = await try_live_knowledge_lookup(user_message)
+    if wiki_ans is not None:
+        return wiki_ans
+
+    tenglish = _prefers_tenglish(user_message)
+    if quota_exhausted:
+        if tenglish:
+            return (
+                "Math calculations, factual lookups (e.g. 'What is ISRO?', 'Who is ...?'), mariyu phone tracking ippudu live ga work avuthunnayi. "
+                "Kaani open-ended ChatGPT replies (code, emails, essays) kosam server lo LLM API credits (`AI_API_KEY`) currently 0 lo unnay — free Gemini/Groq key leka OpenAI credits add cheyagane full ChatGPT replies start avuthayi."
+            )
+        return (
+            "Math calculations, factual knowledge lookups (try 'What is ...' or 'Who is ...'), and all phone recovery tools work right now. "
+            "For open-ended creative ChatGPT generation (emails, custom code, long explanations), the server's configured LLM key currently has no remaining credits — add OpenAI credits or a free Gemini/Groq API key in backend settings to enable full generative answers."
+        )
+    if tenglish:
+        return (
+            "Math calculations, factual lookups ('What is ...'), mariyu phone tracking tools live ga work avuthunnayi. "
+            "Full creative ChatGPT replies kosam server `.env` lo active LLM API key (`AI_API_KEY` — OpenAI, Gemini, or Groq) set cheyandi."
+        )
+    return (
+        "Math calculations, factual knowledge lookups ('What is ...'), and phone recovery tools work right now. "
+        "To unlock full creative ChatGPT generation (writing, coding, open discussion), configure an active LLM API key (`AI_API_KEY` for OpenAI, Gemini, or Groq) on the server."
+    )
+
+
 class AIAssistantClient:
     async def generate_reply(
         self,
@@ -365,108 +409,116 @@ class AIAssistantClient:
         voice_mode: bool = False,
         action_result: Optional[dict] = None,
         movement_story: Optional[str] = None,
+        is_recovery: Optional[bool] = None,
     ) -> tuple[str, str, bool]:
         """Returns (reply_text, provider_name, fallback_used)."""
         settings = get_settings()
         safe_message = sanitize_user_prompt(user_message)
+        recovery_query = is_device_recovery_query(safe_message) if is_recovery is None else is_recovery
+        if action_result or movement_story:
+            recovery_query = True
 
-        if not settings.ai_api_key:
-            if voice_mode:
-                return (
-                    build_voice_spoken_reply(
-                        user_message=safe_message,
-                        context_summary=context_summary,
-                        action_result=action_result,
-                        movement_story=movement_story,
-                    ),
-                    "umrn-voice-partner",
-                    True,
+        providers: list[tuple[str, str, str]] = []
+        if settings.ai_api_key:
+            providers.append((settings.ai_api_base_url, settings.ai_api_key, settings.ai_model))
+        if getattr(settings, "backup_ai_api_key", "") and getattr(settings, "backup_ai_api_base_url", ""):
+            providers.append(
+                (
+                    settings.backup_ai_api_base_url,
+                    settings.backup_ai_api_key,
+                    settings.backup_ai_model or settings.ai_model,
                 )
-            return (
-                build_deterministic_fallback(
-                    user_message=safe_message,
-                    context_summary=context_summary,
-                ),
-                "umrn-policy-fallback",
-                True,
             )
 
-        minimized_context = {
-            "device_id": context_summary.get("device_id"),
-            "device_name": context_summary.get("device_name"),
-            "online": context_summary.get("online"),
-            "lost_mode_enabled": context_summary.get("lost_mode_enabled"),
-            "location_freshness": context_summary.get("freshness"),
-            "latitude": context_summary.get("latitude"),
-            "longitude": context_summary.get("longitude"),
-            "address_name": context_summary.get("address_name"),
-            "human_time_ago": context_summary.get("human_time_ago"),
-            "formatted_time_ist": context_summary.get("formatted_time_ist"),
-            "last_location_timestamp": context_summary.get("device_timestamp"),
-            "accuracy_meters": context_summary.get("accuracy_meters"),
-            "ble_sighting": context_summary.get("ble_sighting"),
-            "offline_sms_configured": context_summary.get("offline_sms_configured"),
-            "action_executed": action_result,
-            "movement_story": movement_story,
-        }
+        quota_exhausted = False
+        if providers:
+            active_policy = SYSTEM_POLICY
+            if voice_mode:
+                active_policy = (
+                    f"{SYSTEM_POLICY}\n"
+                    "VOICE MODE: Speak naturally as a warm, smart human friend on a voice call (2-4 concise spoken sentences). "
+                    "Do NOT read out raw https URLs, markdown stars, or long coordinates aloud."
+                )
 
-        active_policy = SYSTEM_POLICY
+            messages = [{"role": "system", "content": active_policy}]
+            if recovery_query:
+                minimized_context = {
+                    "device_id": context_summary.get("device_id"),
+                    "device_name": context_summary.get("device_name"),
+                    "online": context_summary.get("online"),
+                    "lost_mode_enabled": context_summary.get("lost_mode_enabled"),
+                    "location_freshness": context_summary.get("freshness"),
+                    "latitude": context_summary.get("latitude"),
+                    "longitude": context_summary.get("longitude"),
+                    "address_name": context_summary.get("address_name"),
+                    "human_time_ago": context_summary.get("human_time_ago"),
+                    "formatted_time_ist": context_summary.get("formatted_time_ist"),
+                    "last_location_timestamp": context_summary.get("device_timestamp"),
+                    "accuracy_meters": context_summary.get("accuracy_meters"),
+                    "ble_sighting": context_summary.get("ble_sighting"),
+                    "offline_sms_configured": context_summary.get("offline_sms_configured"),
+                    "action_executed": action_result,
+                    "movement_story": movement_story,
+                }
+                messages.append({"role": "system", "content": f"Authorized device context: {minimized_context}"})
+
+            for turn in history[-10:]:
+                messages.append({"role": turn["role"], "content": sanitize_user_prompt(turn["content"])})
+            messages.append({"role": "user", "content": safe_message})
+
+            for base_url, api_key, model_name in providers:
+                try:
+                    async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
+                        resp = await client.post(
+                            f"{base_url.rstrip('/')}/chat/completions",
+                            headers={
+                                "Authorization": f"Bearer {api_key}",
+                                "Content-Type": "application/json",
+                            },
+                            json={
+                                "model": model_name,
+                                "messages": messages,
+                                "max_tokens": 240 if voice_mode else settings.ai_max_output_tokens,
+                                "temperature": 0.65 if not recovery_query else (0.4 if voice_mode else 0.25),
+                            },
+                        )
+                        if resp.status_code == 429:
+                            quota_exhausted = True
+                        resp.raise_for_status()
+                        data = resp.json()
+                        raw_reply = data["choices"][0]["message"]["content"]
+                        validated = validate_ai_output(raw_reply, context_summary.get("device_id"))
+                        return validated, model_name, False
+                except Exception as exc:
+                    logger.warning("AI provider %s failed (%s); trying next/fallback.", model_name, type(exc).__name__)
+
+        if not recovery_query:
+            general_reply = await _build_general_agent_fallback(
+                user_message=safe_message,
+                device_name=context_summary.get("device_name"),
+                quota_exhausted=quota_exhausted,
+            )
+            return general_reply, "umrn-general-agent", True
+
         if voice_mode:
-            active_policy = (
-                f"{SYSTEM_POLICY}\n"
-                "Speak as a calm, caring human friend on a voice phone call. Keep your reply concise (2-3 spoken sentences), "
-                "use natural Tenglish or English matching the caller, and do NOT read raw coordinates or full https URLs aloud."
-            )
-
-        messages = [
-            {"role": "system", "content": active_policy},
-            {"role": "system", "content": f"Authorized minimal device context: {minimized_context}"},
-        ]
-        for turn in history[-8:]:
-            messages.append({"role": turn["role"], "content": sanitize_user_prompt(turn["content"])})
-        messages.append({"role": "user", "content": safe_message})
-
-        try:
-            async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-                resp = await client.post(
-                    f"{settings.ai_api_base_url.rstrip('/')}/chat/completions",
-                    headers={
-                        "Authorization": f"Bearer {settings.ai_api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": settings.ai_model,
-                        "messages": messages,
-                        "max_tokens": 220 if voice_mode else settings.ai_max_output_tokens,
-                        "temperature": 0.45 if voice_mode else 0.25,
-                    },
-                )
-                resp.raise_for_status()
-                data = resp.json()
-                raw_reply = data["choices"][0]["message"]["content"]
-                validated = validate_ai_output(raw_reply, context_summary.get("device_id"))
-                return validated, settings.ai_model, False
-        except Exception as exc:
-            logger.warning("AI provider call failed (%s); using safe policy fallback.", type(exc).__name__)
-            if voice_mode:
-                return (
-                    build_voice_spoken_reply(
-                        user_message=safe_message,
-                        context_summary=context_summary,
-                        action_result=action_result,
-                        movement_story=movement_story,
-                    ),
-                    "umrn-voice-partner",
-                    True,
-                )
             return (
-                build_deterministic_fallback(
+                build_voice_spoken_reply(
                     user_message=safe_message,
                     context_summary=context_summary,
+                    action_result=action_result,
+                    movement_story=movement_story,
                 ),
-                "umrn-policy-fallback",
+                "umrn-voice-partner",
                 True,
             )
+        return (
+            build_deterministic_fallback(
+                user_message=safe_message,
+                context_summary=context_summary,
+            ),
+            "umrn-policy-fallback",
+            True,
+        )
 
 
 ai_client = AIAssistantClient()

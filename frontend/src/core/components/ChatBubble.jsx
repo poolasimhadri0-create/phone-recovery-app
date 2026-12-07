@@ -2,14 +2,14 @@ import { Bot, RefreshCw, User } from 'lucide-react';
 import { SecondaryButton } from './SecondaryButton';
 import './components.css';
 
-function renderRichMessage(text) {
-  if (!text) return null;
-  const parts = String(text).split(/(https:\/\/[^\s)]+)/g);
-  return parts.map((part, idx) => {
+function renderInlineFormatting(text, keyPrefix = 'in') {
+  const tokens = String(text).split(/(https:\/\/[^\s)]+|\*\*[^*]+\*\*|`[^`]+`)/g);
+  return tokens.map((part, idx) => {
+    if (!part) return null;
     if (part.startsWith('https://')) {
       return (
         <a
-          key={idx}
+          key={`${keyPrefix}-${idx}`}
           href={part}
           target="_blank"
           rel="noopener noreferrer"
@@ -24,7 +24,55 @@ function renderRichMessage(text) {
         </a>
       );
     }
-    return <span key={idx}>{part}</span>;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={`${keyPrefix}-${idx}`}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={`${keyPrefix}-${idx}`}
+          className="mono"
+          style={{
+            padding: '1px 5px',
+            borderRadius: 4,
+            background: 'rgba(148, 163, 184, 0.18)',
+            fontSize: '0.86em',
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={`${keyPrefix}-${idx}`}>{part}</span>;
+  });
+}
+
+function renderRichMessage(text) {
+  if (!text) return null;
+  const blocks = String(text).split(/(```[\s\S]*?```)/g);
+  return blocks.map((block, idx) => {
+    if (block.startsWith('```') && block.endsWith('```') && block.length > 6) {
+      const inner = block.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\n/, '');
+      return (
+        <pre
+          key={`code-${idx}`}
+          className="mono"
+          style={{
+            margin: '8px 0',
+            padding: '10px 12px',
+            borderRadius: 10,
+            background: 'rgba(15, 23, 42, 0.9)',
+            color: '#e2e8f0',
+            overflowX: 'auto',
+            fontSize: '0.8rem',
+            lineHeight: 1.45,
+          }}
+        >
+          <code>{inner}</code>
+        </pre>
+      );
+    }
+    return <span key={`txt-${idx}`}>{renderInlineFormatting(block, `b${idx}`)}</span>;
   });
 }
 
@@ -52,7 +100,7 @@ export function ChatBubble({ message, onRetry }) {
         }}
       >
         {isUser ? <User size={13} aria-hidden="true" /> : <Bot size={13} aria-hidden="true" />}
-        <span>{isUser ? 'You' : 'UMRN AI Recovery Assistant'}</span>
+        <span>{isUser ? 'You' : 'UMRN AI Agent'}</span>
       </div>
 
       <div

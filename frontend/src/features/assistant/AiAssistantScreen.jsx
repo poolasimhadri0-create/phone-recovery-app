@@ -16,10 +16,10 @@ const CHAT_STORAGE_KEY = 'umrn_ai_assistant_history';
 
 const SUGGESTED_PROMPTS = [
   'Hi',
-  'Ela unnav?',
-  'Na phone ekkada undhi?',
+  'Write a professional leave email',
+  'Explain Python loops simply',
   'Where is my lost phone?',
-  'Why is my phone offline?',
+  'Na phone ekkada undhi?',
 ];
 
 export function AiAssistantScreen() {
@@ -143,8 +143,8 @@ export function AiAssistantScreen() {
 
   return (
     <AppShell
-      title="AI Recovery Partner"
-      subtitle="Human voice call & live phone tracker"
+      title="UMRN AI Agent"
+      subtitle="ChatGPT-style AI & phone copilot (voice + text)"
       rightAction={
         <div className="umrn-row" style={{ gap: 6 }}>
           <PrimaryButton size="sm" icon={PhoneCall} onClick={() => setCallOpen(true)}>
@@ -166,7 +166,7 @@ export function AiAssistantScreen() {
         <div className="umrn-card umrn-row-between umrn-wrap" style={{ padding: 12 }}>
           <div className="umrn-row" style={{ gap: 8 }}>
             <Bot size={18} style={{ color: 'var(--color-primary)' }} />
-            <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>Device Context:</span>
+            <span style={{ fontSize: '0.84rem', fontWeight: 600 }}>AI Mode &amp; Phone Link:</span>
           </div>
           {devices.length > 0 ? (
             <select
@@ -178,12 +178,13 @@ export function AiAssistantScreen() {
             >
               {devices.map((d) => (
                 <option key={d.deviceId} value={d.deviceId}>
-                  {d.deviceName}
+                  General AI + {d.deviceName}
                 </option>
               ))}
+              <option value="">General AI Only</option>
             </select>
           ) : (
-            <StatusBadge label="Account General" tone="info" showDot={false} />
+            <StatusBadge label="General AI Mode" tone="info" showDot={false} />
           )}
         </div>
 
@@ -214,7 +215,7 @@ export function AiAssistantScreen() {
                   Hi! How can I help you today?
                 </h2>
                 <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                  Chat naturally like a friend in English or Tenglish — say &ldquo;Hi&rdquo;, &ldquo;Ela unnav?&rdquo;, or tap <strong>Call AI</strong> to speak on a live voice call.
+                  Ask anything like ChatGPT (emails, coding, study, math, translations) or manage your phone — chat naturally in English/Tenglish or tap <strong>Call AI</strong>!
                 </p>
               </div>
               <div style={{ display: 'flex', justifyContent: 'center' }}>

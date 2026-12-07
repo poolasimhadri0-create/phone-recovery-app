@@ -454,10 +454,10 @@ export function HumanVoiceCallModal({
             {activeMode === 'openai_realtime' ? 'Realtime Voice Call' : 'Indian & Telugu Human Voice'}
           </div>
           <div style={{ fontSize: '1.15rem', fontWeight: 700 }}>
-            UMRN Human Recovery Partner
+            UMRN Human AI Agent
           </div>
           <div style={{ fontSize: '0.8rem', color: '#cbd5e1' }}>
-            {deviceName || 'Account Recovery'} • {formatCallDuration(elapsedSec)}
+            {deviceName ? `General AI + ${deviceName}` : 'General AI Agent'} • {formatCallDuration(elapsedSec)}
           </div>
         </div>
 

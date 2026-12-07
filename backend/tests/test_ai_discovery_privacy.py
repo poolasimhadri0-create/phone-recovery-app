@@ -314,3 +314,24 @@ def test_human_voice_call_session_tools_and_spoken_turn(client, monkeypatch):
         json={"tool_name": "ping_live_gps", "device_id": device_id},
     )
     assert cross_tool.status_code == 403
+
+
+def test_general_chatgpt_agent_mode_answers_non_phone_queries(client):
+    token = _register_user(client, "firebase-token-user-a")
+
+    math_resp = client.post(
+        "/api/v1/assistant/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "What is 25 * 48?"},
+    )
+    assert math_resp.status_code == 200
+    assert "1200" in math_resp.json()["reply"]
+    assert "No location coordinates" not in math_resp.json()["reply"]
+
+    pct_resp = client.post(
+        "/api/v1/assistant/chat",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "15% of 2400"},
+    )
+    assert pct_resp.status_code == 200
+    assert "360" in pct_resp.json()["reply"]
