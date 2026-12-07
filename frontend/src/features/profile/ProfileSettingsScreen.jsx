@@ -14,7 +14,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  AppUpdateBanner,
   ConfirmationDialog,
   ProfileCard,
   SecondaryButton,
@@ -446,9 +445,6 @@ export function ProfileSettingsScreen() {
             </p>
           )}
         </section>
-
-        {/* App Version & 1-Tap Updater */}
-        <AppUpdateBanner showStatusWhenCurrent />
 
         {/* Help & Account Actions */}
         <section className="umrn-card umrn-stack-sm">

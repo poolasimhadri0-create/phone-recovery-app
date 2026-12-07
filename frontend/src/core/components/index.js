@@ -16,7 +16,6 @@ export { ChatInput } from './ChatInput';
 export { BottomNavigation } from './BottomNavigation';
 export { AppHeader } from './AppHeader';
 export { ProfileCard } from './ProfileCard';
-export { AppUpdateBanner } from './AppUpdateBanner';
 export { ScrollReveal } from './ScrollReveal';
 export { triggerTouchRipple } from './touchRipple';
 export { handleTiltMove, handleTiltReset } from './tilt3d';
