@@ -26,6 +26,20 @@ class PeriodicHeartbeatWorker(
         val deviceId = app.sessionStore.getEnrolledDeviceId()
         if (deviceId.isNullOrBlank()) return Result.success()
 
+        // Sync Trusted Family Number & SMS Locate keyword silently even when persistent monitor is off
+        runCatching {
+            val deviceInfo = app.apiService.getDevice(deviceId)
+            if (!deviceInfo.bleBeaconId.isNullOrBlank()) {
+                app.sessionStore.saveBleBeaconId(deviceInfo.bleBeaconId)
+            }
+            if (!deviceInfo.offlineSmsContactPhone.isNullOrBlank() || app.sessionStore.getSmsTrustedPhone() == null) {
+                app.sessionStore.saveSmsLocateConfig(
+                    deviceInfo.offlineSmsContactPhone,
+                    deviceInfo.offlineSmsKeyword
+                )
+            }
+        }
+
         // Silently check pending remote locate commands and upload fresh signed GPS with zero notification banner
         val pendingReason = runCatching {
             val hb = app.apiService.sendHeartbeat(deviceId)

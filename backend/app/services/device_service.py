@@ -89,7 +89,7 @@ def serialize_device(device: Device) -> DeviceResponse:
         last_location=serialize_location_snapshot(device, device.latest_location),
         ble_beacon_id=compute_device_ble_beacon_id(device.device_id),
         offline_sms_contact_phone=device.offline_sms_contact_phone,
-        offline_sms_keyword=device.offline_sms_keyword or "UMRN LOCATE",
+        offline_sms_keyword=device.offline_sms_keyword or "LOCATE",
         created_at=ensure_utc(device.created_at),
         updated_at=ensure_utc(device.updated_at),
     )

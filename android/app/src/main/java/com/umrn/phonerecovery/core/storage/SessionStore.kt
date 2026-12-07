@@ -25,8 +25,35 @@ class SessionStore(context: Context) {
     fun getEnrolledDeviceId(): String? = prefs.getString(KEY_ENROLLED_DEVICE_ID, null)
     fun getBleBeaconId(): String? = prefs.getString(KEY_BLE_BEACON_ID, null)
     fun getSmsTrustedPhone(): String? = prefs.getString(KEY_SMS_TRUSTED_PHONE, null)
-    fun getSmsKeyword(): String = prefs.getString(KEY_SMS_KEYWORD, null) ?: "UMRN LOCATE"
+    fun getSmsKeyword(): String = prefs.getString(KEY_SMS_KEYWORD, null) ?: "LOCATE"
+    fun getLastSmsStatus(): String = prefs.getString(KEY_LAST_SMS_STATUS, null) ?: ""
     fun isLiveNotificationEnabled(): Boolean = prefs.getBoolean(KEY_LIVE_NOTIFICATION_ENABLED, false)
+
+    fun setLastSmsStatus(status: String) {
+        prefs.edit().putString(KEY_LAST_SMS_STATUS, status.take(220)).apply()
+    }
+
+    fun saveLastKnownLocation(lat: Double, lng: Double, accuracy: Float?, timeMs: Long) {
+        prefs.edit()
+            .putString(KEY_LAST_LOC_LAT, lat.toString())
+            .putString(KEY_LAST_LOC_LNG, lng.toString())
+            .putFloat(KEY_LAST_LOC_ACC, accuracy ?: -1f)
+            .putLong(KEY_LAST_LOC_TIME, timeMs)
+            .apply()
+    }
+
+    fun getLastKnownLocation(): android.location.Location? {
+        val lat = prefs.getString(KEY_LAST_LOC_LAT, null)?.toDoubleOrNull() ?: return null
+        val lng = prefs.getString(KEY_LAST_LOC_LNG, null)?.toDoubleOrNull() ?: return null
+        val acc = prefs.getFloat(KEY_LAST_LOC_ACC, -1f)
+        val timeMs = prefs.getLong(KEY_LAST_LOC_TIME, 0L)
+        return android.location.Location("umrn_cached_gps").apply {
+            latitude = lat
+            longitude = lng
+            if (acc >= 0f) accuracy = acc
+            time = if (timeMs > 0L) timeMs else System.currentTimeMillis()
+        }
+    }
 
     fun setLiveNotificationEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LIVE_NOTIFICATION_ENABLED, enabled).apply()
@@ -55,7 +82,7 @@ class SessionStore(context: Context) {
         } else {
             editor.putString(KEY_SMS_TRUSTED_PHONE, trustedPhone.trim())
         }
-        val cleanKw = keyword?.trim()?.uppercase()?.ifBlank { "UMRN LOCATE" } ?: "UMRN LOCATE"
+        val cleanKw = keyword?.trim()?.uppercase()?.ifBlank { "LOCATE" } ?: "LOCATE"
         editor.putString(KEY_SMS_KEYWORD, cleanKw)
         editor.apply()
     }
@@ -81,6 +108,11 @@ class SessionStore(context: Context) {
         private const val KEY_BLE_BEACON_ID = "ble_beacon_id"
         private const val KEY_SMS_TRUSTED_PHONE = "sms_trusted_phone"
         private const val KEY_SMS_KEYWORD = "sms_keyword"
+        private const val KEY_LAST_SMS_STATUS = "last_sms_status"
         private const val KEY_LIVE_NOTIFICATION_ENABLED = "live_notification_enabled"
+        private const val KEY_LAST_LOC_LAT = "last_loc_lat"
+        private const val KEY_LAST_LOC_LNG = "last_loc_lng"
+        private const val KEY_LAST_LOC_ACC = "last_loc_acc"
+        private const val KEY_LAST_LOC_TIME = "last_loc_time"
     }
 }

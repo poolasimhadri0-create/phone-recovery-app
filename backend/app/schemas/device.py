@@ -51,7 +51,7 @@ class DeviceBindKeyRequest(BaseModel):
 
 class DeviceSmsLocateConfigRequest(BaseModel):
     trusted_phone: Optional[str] = Field(default=None, max_length=32)
-    keyword: str = Field(default="UMRN LOCATE", min_length=3, max_length=40)
+    keyword: str = Field(default="LOCATE", min_length=3, max_length=40)
 
     @field_validator("trusted_phone")
     @classmethod
@@ -120,7 +120,7 @@ class DeviceResponse(BaseModel):
     last_location: Optional[LocationSnapshotResponse] = None
     ble_beacon_id: Optional[str] = None
     offline_sms_contact_phone: Optional[str] = None
-    offline_sms_keyword: str = "UMRN LOCATE"
+    offline_sms_keyword: str = "LOCATE"
     locate_pending: bool = False
     pending_command: Optional[str] = None
     created_at: datetime

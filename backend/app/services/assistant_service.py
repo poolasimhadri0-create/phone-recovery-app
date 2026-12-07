@@ -66,7 +66,7 @@ class AssistantService:
             "accuracy_meters": None,
             "ble_sighting": None,
             "offline_sms_configured": False,
-            "offline_sms_keyword": "UMRN LOCATE",
+            "offline_sms_keyword": "LOCATE",
         }
 
         device = None
@@ -161,7 +161,7 @@ class AssistantService:
                 "accuracy_meters": accuracy,
                 "ble_sighting": ble_sighting,
                 "offline_sms_configured": bool(getattr(device, "offline_sms_contact_phone", None)),
-                "offline_sms_keyword": getattr(device, "offline_sms_keyword", None) or "UMRN LOCATE",
+                "offline_sms_keyword": getattr(device, "offline_sms_keyword", None) or "LOCATE",
             }
 
         history_dicts = [{"role": h.role, "content": h.content} for h in req.history]

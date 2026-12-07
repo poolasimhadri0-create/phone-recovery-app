@@ -205,7 +205,7 @@ export function ProfileSettingsScreen() {
               }}
             >
               <div>
-                Your permanent letters-only UMRN code is issued by <code className="mono">/api/v1/auth/recovery-codes</code> and stays reusable anytime your phone is lost.
+                Set an easy custom number/code on your Home screen or generate a backup UMRN code anytime to sign in from another phone if yours is lost.
               </div>
               <div>
                 <SecondaryButton

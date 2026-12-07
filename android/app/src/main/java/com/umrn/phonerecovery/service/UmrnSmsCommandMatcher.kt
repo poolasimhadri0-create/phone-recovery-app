@@ -24,15 +24,26 @@ object UmrnSmsCommandMatcher {
     }
 
     fun keywordMatches(body: String?, keyword: String?): Boolean {
-        val cleanKeyword = (keyword ?: "UMRN LOCATE").trim()
+        val cleanKeyword = (keyword ?: "LOCATE").trim()
+            .replace(Regex("[.!?]+$"), "")
             .replace(Regex("\\s+"), " ")
             .uppercase(Locale.US)
-        if (cleanKeyword.length < 3) return false
         val cleanBody = (body ?: "").trim()
+            .replace(Regex("[.!?,]+$"), "")
             .replace(Regex("\\s+"), " ")
             .uppercase(Locale.US)
         if (cleanBody.isEmpty()) return false
-        return cleanBody == cleanKeyword || cleanBody.startsWith("$cleanKeyword ")
+        if (cleanKeyword.length >= 3) {
+            if (cleanBody == cleanKeyword || cleanBody.startsWith("$cleanKeyword ")) return true
+            val noSpaceKeyword = cleanKeyword.replace(" ", "")
+            val noSpaceBody = cleanBody.replace(" ", "")
+            if (noSpaceBody == noSpaceKeyword) return true
+        }
+        // Allow simple natural locate commands from the trusted family number without needing "UMRN"
+        return Regex("\\b(LOCATE|LOCATION|GPS)\\b").containsMatchIn(cleanBody) ||
+            cleanBody.contains("UMRN LOCATE") ||
+            cleanBody.contains("FIND PHONE") ||
+            cleanBody.contains("FIND MOBILE")
     }
 
     fun matchesCommand(sender: String?, body: String?, trustedPhone: String?, keyword: String?): Boolean {

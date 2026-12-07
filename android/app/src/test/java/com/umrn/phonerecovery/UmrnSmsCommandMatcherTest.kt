@@ -25,6 +25,30 @@ class UmrnSmsCommandMatcherTest {
                 keyword = "UMRN LOCATE"
             )
         )
+        assertTrue(
+            UmrnSmsCommandMatcher.matchesCommand(
+                sender = "+919876543210",
+                body = "umrnlocate!",
+                trustedPhone = "9876543210",
+                keyword = "UMRN LOCATE"
+            )
+        )
+        assertTrue(
+            UmrnSmsCommandMatcher.matchesCommand(
+                sender = "+919876543210",
+                body = "locate",
+                trustedPhone = "9876543210",
+                keyword = "LOCATE"
+            )
+        )
+        assertTrue(
+            UmrnSmsCommandMatcher.matchesCommand(
+                sender = "+919876543210",
+                body = "Please send location now",
+                trustedPhone = "9876543210",
+                keyword = "UMRN LOCATE"
+            )
+        )
     }
 
     @Test

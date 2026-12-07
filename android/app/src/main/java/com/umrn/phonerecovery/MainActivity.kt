@@ -191,6 +191,121 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface
+        fun getEnrolledDeviceId(): String {
+            val app = application as UmrnApplication
+            return app.sessionStore.getEnrolledDeviceId().orEmpty()
+        }
+
+        @JavascriptInterface
+        fun requestSmsPermissions() {
+            runOnUiThread {
+                val needed = mutableListOf<String>()
+                listOf(
+                    Manifest.permission.RECEIVE_SMS,
+                    Manifest.permission.SEND_SMS
+                ).forEach { perm ->
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, perm) != PackageManager.PERMISSION_GRANTED) {
+                        needed.add(perm)
+                    }
+                }
+                if (!LocationCaptureHelper.hasLocationPermission(this@MainActivity)) {
+                    needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    needed.add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+                if (needed.isNotEmpty()) {
+                    foregroundPermLauncher.launch(needed.toTypedArray())
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openAppSettings() {
+            runOnUiThread {
+                runCatching {
+                    val intent = Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null)
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openRcsNotificationSettings() {
+            runOnUiThread {
+                runCatching {
+                    val intent = Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun getSmsDiagnosticsJson(): String {
+            val app = application as UmrnApplication
+            val receiveSms = ContextCompat.checkSelfPermission(
+                this@MainActivity,
+                Manifest.permission.RECEIVE_SMS
+            ) == PackageManager.PERMISSION_GRANTED
+            val sendSms = ContextCompat.checkSelfPermission(
+                this@MainActivity,
+                Manifest.permission.SEND_SMS
+            ) == PackageManager.PERMISSION_GRANTED
+            val locGranted = LocationCaptureHelper.hasLocationPermission(this@MainActivity)
+            val bgLocGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContextCompat.checkSelfPermission(
+                    this@MainActivity,
+                    Manifest.permission.ACCESS_BACKGROUND_LOCATION
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                locGranted
+            }
+            val enabledListeners = runCatching {
+                android.provider.Settings.Secure.getString(
+                    contentResolver,
+                    "enabled_notification_listeners"
+                ).orEmpty()
+            }.getOrDefault("")
+            val rcsListenerGranted = enabledListeners.contains(packageName)
+            return org.json.JSONObject().apply {
+                put("receiveSmsGranted", receiveSms)
+                put("sendSmsGranted", sendSms)
+                put("locationGranted", locGranted)
+                put("backgroundLocationGranted", bgLocGranted)
+                put("rcsListenerGranted", rcsListenerGranted)
+                put("enrolledDeviceId", app.sessionStore.getEnrolledDeviceId().orEmpty())
+                put("trustedPhone", app.sessionStore.getSmsTrustedPhone().orEmpty())
+                put("keyword", app.sessionStore.getSmsKeyword())
+                put("lastStatus", app.sessionStore.getLastSmsStatus())
+            }.toString()
+        }
+
+        @JavascriptInterface
+        fun testOfflineSmsNow(): String {
+            val app = application as UmrnApplication
+            val trustedPhone = app.sessionStore.getSmsTrustedPhone().orEmpty()
+            if (trustedPhone.isBlank()) {
+                val msg = "Save a Trusted Family Phone Number first."
+                app.sessionStore.setLastSmsStatus(msg)
+                return msg
+            }
+            app.sessionStore.setLastSmsStatus("Testing offline SMS reply to $trustedPhone...")
+            lifecycleScope.launch(Dispatchers.IO) {
+                com.umrn.phonerecovery.service.UmrnSmsReceiver.executeSmsLocationReply(
+                    context = applicationContext,
+                    destination = trustedPhone,
+                    subId = -1
+                )
+            }
+            return "Testing SMS reply to $trustedPhone..."
+        }
+
+        @JavascriptInterface
         fun setLiveNotificationEnabled(enabled: Boolean) {
             val app = application as UmrnApplication
             app.sessionStore.setLiveNotificationEnabled(enabled)
@@ -296,11 +411,25 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val app = application as UmrnApplication
-        if (!app.sessionStore.getAccessToken().isNullOrBlank() &&
-            !app.sessionStore.getEnrolledDeviceId().isNullOrBlank()
-        ) {
+        val bootToken = app.sessionStore.getAccessToken()
+        val bootDeviceId = app.sessionStore.getEnrolledDeviceId()
+        if (!bootToken.isNullOrBlank() && !bootDeviceId.isNullOrBlank()) {
             PeriodicHeartbeatWorker.schedule(applicationContext)
             UmrnLiveMonitorService.startIfReady(applicationContext)
+            lifecycleScope.launch(Dispatchers.IO) {
+                runCatching {
+                    val dev = app.apiService.getDevice(bootDeviceId)
+                    if (!dev.bleBeaconId.isNullOrBlank()) {
+                        app.sessionStore.saveBleBeaconId(dev.bleBeaconId)
+                    }
+                    if (!dev.offlineSmsContactPhone.isNullOrBlank() || app.sessionStore.getSmsTrustedPhone() == null) {
+                        app.sessionStore.saveSmsLocateConfig(
+                            dev.offlineSmsContactPhone,
+                            dev.offlineSmsKeyword
+                        )
+                    }
+                }
+            }
         }
 
         onBackPressedDispatcher.addCallback(

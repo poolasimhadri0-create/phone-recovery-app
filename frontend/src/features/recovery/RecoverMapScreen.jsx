@@ -6,6 +6,7 @@ import {
   ExternalLink,
   History,
   MapPin,
+  MessageSquare,
   Navigation,
   RefreshCw,
   Smartphone,
@@ -584,6 +585,19 @@ export function RecoverMapScreen() {
               </SecondaryButton>
             )}
           </div>
+
+          {selectedDevice && !selectedDevice.online && (
+            <a
+              href={`sms:?body=${encodeURIComponent(selectedDevice.offlineSmsKeyword || 'LOCATE')}`}
+              className="umrn-btn umrn-btn--outline"
+              style={{ width: '100%' }}
+            >
+              <MessageSquare size={17} aria-hidden="true" />
+              <span>
+                Send Offline SMS ({selectedDevice.offlineSmsKeyword || 'LOCATE'}) from Trusted Phone
+              </span>
+            </a>
+          )}
 
           {/* Device & Location Telemetry Card */}
           {selectedDevice && (

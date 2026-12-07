@@ -30,7 +30,7 @@ def ensure_runtime_columns() -> None:
                     conn.execute(text("ALTER TABLE devices ADD COLUMN offline_sms_contact_phone VARCHAR(32) NULL"))
                 if "offline_sms_keyword" not in cols:
                     conn.execute(
-                        text("ALTER TABLE devices ADD COLUMN offline_sms_keyword VARCHAR(40) NOT NULL DEFAULT 'UMRN LOCATE'")
+                        text("ALTER TABLE devices ADD COLUMN offline_sms_keyword VARCHAR(40) NOT NULL DEFAULT 'LOCATE'")
                     )
             if inspector.has_table("user_profiles"):
                 pcols = {c["name"] for c in inspector.get_columns("user_profiles")}

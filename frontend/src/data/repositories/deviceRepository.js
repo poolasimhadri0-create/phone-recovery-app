@@ -47,7 +47,7 @@ export const prodDeviceRepository = {
         if (window.UmrnAndroidBridge?.setSmsLocateConfig) {
           window.UmrnAndroidBridge.setSmsLocateConfig(
             normalized.offlineSmsContactPhone || '',
-            normalized.offlineSmsKeyword || 'UMRN LOCATE'
+            normalized.offlineSmsKeyword || 'LOCATE'
           );
         }
       }
@@ -62,12 +62,18 @@ export const prodDeviceRepository = {
     const items = Array.isArray(payload) ? payload : payload?.devices || [];
     const normalizedList = items.map(normalizeDevice);
     try {
+      const androidId =
+        typeof window !== 'undefined' && window.UmrnAndroidBridge?.getEnrolledDeviceId
+          ? window.UmrnAndroidBridge.getEnrolledDeviceId()
+          : '';
       const localIds = getLocallyEnrolledDeviceIds();
-      const matchedLocal = normalizedList.find((d) => localIds.includes(d.deviceId));
+      const matchedLocal =
+        (androidId ? normalizedList.find((d) => d.deviceId === androidId) : null) ||
+        normalizedList.find((d) => localIds.includes(d.deviceId));
       if (matchedLocal && typeof window !== 'undefined' && window.UmrnAndroidBridge?.setSmsLocateConfig) {
         window.UmrnAndroidBridge.setSmsLocateConfig(
           matchedLocal.offlineSmsContactPhone || '',
-          matchedLocal.offlineSmsKeyword || 'UMRN LOCATE'
+          matchedLocal.offlineSmsKeyword || 'LOCATE'
         );
       }
     } catch {
@@ -126,7 +132,7 @@ export const prodDeviceRepository = {
         if (window.UmrnAndroidBridge?.setSmsLocateConfig) {
           window.UmrnAndroidBridge.setSmsLocateConfig(
             normalized.offlineSmsContactPhone || '',
-            normalized.offlineSmsKeyword || 'UMRN LOCATE'
+            normalized.offlineSmsKeyword || 'LOCATE'
           );
         }
       }
@@ -245,17 +251,25 @@ export const prodDeviceRepository = {
     return normalizeDevice(payload?.device || payload);
   },
 
-  async updateSmsLocateConfig(deviceId, { trustedPhone = '', keyword = 'UMRN LOCATE' } = {}) {
+  async updateSmsLocateConfig(deviceId, { trustedPhone = '', keyword = 'LOCATE' } = {}) {
     const payload = await apiClient.patch(API_ENDPOINTS.DEVICE_SMS_LOCATE(deviceId), {
       trusted_phone: trustedPhone ? trustedPhone.trim() : '',
-      keyword: (keyword || 'UMRN LOCATE').trim(),
+      keyword: (keyword || 'LOCATE').trim(),
     });
     const normalized = normalizeDevice(payload?.device || payload);
     try {
-      if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.setSmsLocateConfig) {
+      const androidId =
+        typeof window !== 'undefined' && window.UmrnAndroidBridge?.getEnrolledDeviceId
+          ? window.UmrnAndroidBridge.getEnrolledDeviceId()
+          : '';
+      if (
+        (!androidId || androidId === normalized.deviceId) &&
+        typeof window !== 'undefined' &&
+        window.UmrnAndroidBridge?.setSmsLocateConfig
+      ) {
         window.UmrnAndroidBridge.setSmsLocateConfig(
           normalized.offlineSmsContactPhone || '',
-          normalized.offlineSmsKeyword || 'UMRN LOCATE'
+          normalized.offlineSmsKeyword || 'LOCATE'
         );
       }
     } catch {

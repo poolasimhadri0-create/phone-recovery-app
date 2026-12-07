@@ -102,10 +102,27 @@ export function HomeDashboardScreen() {
     () => initialCache?.devices?.[0]?.offlineSmsContactPhone || ''
   );
   const [smsKeyword, setSmsKeyword] = useState(
-    () => initialCache?.devices?.[0]?.offlineSmsKeyword || 'UMRN LOCATE'
+    () => initialCache?.devices?.[0]?.offlineSmsKeyword || 'LOCATE'
   );
   const [smsSaving, setSmsSaving] = useState(false);
   const [smsFeedback, setSmsFeedback] = useState({ type: '', text: '' });
+  const [smsDiag, setSmsDiag] = useState(null);
+
+  const refreshSmsDiagnostics = useCallback(() => {
+    try {
+      if (typeof window !== 'undefined' && window.UmrnAndroidBridge?.getSmsDiagnosticsJson) {
+        const parsed = JSON.parse(window.UmrnAndroidBridge.getSmsDiagnosticsJson() || '{}');
+        if (parsed && typeof parsed === 'object') {
+          setSmsDiag(parsed);
+          return parsed;
+        }
+      }
+    } catch {
+      // Ignore outside Android APK
+    }
+    setSmsDiag(null);
+    return null;
+  }, []);
 
   const loadDashboard = useCallback(async ({ silent = false } = {}) => {
     if (!silent) {
@@ -121,18 +138,29 @@ export function HomeDashboardScreen() {
       setEvents(securityEvents);
       writeDashboardCache(cacheKey, deviceList, securityEvents);
       if (deviceList.length > 0) {
+        let androidId = '';
+        try {
+          androidId =
+            typeof window !== 'undefined' && window.UmrnAndroidBridge?.getEnrolledDeviceId
+              ? window.UmrnAndroidBridge.getEnrolledDeviceId()
+              : '';
+        } catch {
+          androidId = '';
+        }
         const localIdsList = getLocallyEnrolledDeviceIds();
         const preferred =
+          (androidId ? deviceList.find((d) => d.deviceId === androidId) : null) ||
           deviceList.find((d) => localIdsList.includes(d.deviceId)) ||
           deviceList.find((d) => d.offlineSmsContactPhone) ||
           deviceList[0];
         setSmsDeviceId((prev) => {
           const target = deviceList.find((d) => d.deviceId === prev) || preferred;
           setSmsTrustedPhone(target.offlineSmsContactPhone || '');
-          setSmsKeyword(target.offlineSmsKeyword || 'UMRN LOCATE');
+          setSmsKeyword(target.offlineSmsKeyword || 'LOCATE');
           return target.deviceId;
         });
       }
+      refreshSmsDiagnostics();
     } catch (err) {
       if (devices.length === 0) {
         setError(err?.message || 'Could not load your protection summary.');
@@ -144,6 +172,9 @@ export function HomeDashboardScreen() {
 
   useEffect(() => {
     loadDashboard({ silent: Boolean(initialCache) });
+    const onFocus = () => refreshSmsDiagnostics();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey]);
 
@@ -262,17 +293,39 @@ export function HomeDashboardScreen() {
     try {
       const updated = await getDeviceRepository().updateSmsLocateConfig(targetId, {
         trustedPhone: clearOverride ? '' : smsTrustedPhone,
-        keyword: smsKeyword || 'UMRN LOCATE',
+        keyword: smsKeyword || 'LOCATE',
       });
       setDevices((prev) => prev.map((d) => (d.deviceId === updated.deviceId ? updated : d)));
       setSmsTrustedPhone(updated.offlineSmsContactPhone || '');
-      setSmsKeyword(updated.offlineSmsKeyword || 'UMRN LOCATE');
-      setSmsFeedback({
-        type: 'success',
-        text: updated.offlineSmsContactPhone
-          ? `Offline SMS Locate active! Send "${updated.offlineSmsKeyword}" from ${updated.offlineSmsContactPhone} when Net & Bluetooth are OFF.`
-          : 'Trusted Family Number cleared.',
-      });
+      setSmsKeyword(updated.offlineSmsKeyword || 'LOCATE');
+
+      if (!clearOverride && updated.offlineSmsContactPhone) {
+        const diag = refreshSmsDiagnostics();
+        if (diag && (!diag.receiveSmsGranted || !diag.sendSmsGranted || !diag.locationGranted)) {
+          try {
+            window.UmrnAndroidBridge?.requestSmsPermissions?.();
+          } catch {
+            // Ignore
+          }
+          setSmsFeedback({
+            type: 'warning',
+            text: `Saved ${updated.offlineSmsContactPhone}! Now tap "Allow" on Android SMS & Location permission prompts (or open App Settings if greyed out).`,
+          });
+        } else {
+          setSmsFeedback({
+            type: 'success',
+            text: `Offline SMS Locate active! Send normal SMS "${updated.offlineSmsKeyword}" (not RCS) from ${updated.offlineSmsContactPhone} to this phone's SIM.`,
+          });
+        }
+      } else {
+        refreshSmsDiagnostics();
+        setSmsFeedback({
+          type: 'success',
+          text: updated.offlineSmsContactPhone
+            ? `Offline SMS Locate active! Send "${updated.offlineSmsKeyword}" from ${updated.offlineSmsContactPhone} when Net & Bluetooth are OFF.`
+            : 'Trusted Family Number cleared.',
+        });
+      }
     } catch (err) {
       setSmsFeedback({
         type: 'error',
@@ -629,9 +682,9 @@ export function HomeDashboardScreen() {
                     fontSize: '0.8rem',
                   }}
                 >
-                  <strong>Recommended Phone Settings (OPPO / Android):</strong>
+                  <strong>Recommended Phone Settings (Android):</strong>
                   <div style={{ marginTop: 4, color: 'var(--text-secondary)' }}>
-                    1. Open <strong>Settings → Password &amp; Security → System Security → Require password to power off</strong> (turn ON).
+                    1. Open <strong>Settings → Password &amp; Security (or Security) → Require password to power off</strong> (turn ON).
                     <br />
                     2. Enable Google <strong>Find My Device → Find your offline devices</strong> so powered-off Bluetooth network helps too.
                   </div>
@@ -648,12 +701,12 @@ export function HomeDashboardScreen() {
                   <div className="umrn-row" style={{ gap: 8 }}>
                     <MessageSquare size={18} style={{ color: 'var(--color-primary)' }} aria-hidden="true" />
                     <div>
-                      <h2 className="umrn-section-title" style={{ margin: 0 }}>
-                        Offline SMS Locate (Net &amp; Bluetooth OFF)
-                      </h2>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                        Send an SMS from your Trusted Family Number to receive an automatic Google Maps GPS link reply — no app required on their phone.
-                      </div>
+                        <h2 className="umrn-section-title" style={{ margin: 0 }}>
+                          SMS &amp; RCS Locate (Sim Active / Net Off Backup)
+                        </h2>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
+                          Send <strong>LOCATE</strong> (any locate message, plain SMS or RCS) from your Trusted Family Number to receive your exact Google Maps location link automatically.
+                        </div>
                     </div>
                   </div>
                   {(() => {
@@ -687,7 +740,7 @@ export function HomeDashboardScreen() {
                             setSmsDeviceId(nextId);
                             const nextDev = devices.find((d) => d.deviceId === nextId);
                             setSmsTrustedPhone(nextDev?.offlineSmsContactPhone || '');
-                            setSmsKeyword(nextDev?.offlineSmsKeyword || 'UMRN LOCATE');
+                            setSmsKeyword(nextDev?.offlineSmsKeyword || 'LOCATE');
                             setSmsFeedback({ type: '', text: '' });
                           }}
                         >
@@ -710,9 +763,9 @@ export function HomeDashboardScreen() {
                     />
 
                     <TextInput
-                      label="Secret SMS Keyword"
+                      label="Secret Locate Keyword"
                       type="text"
-                      placeholder="UMRN LOCATE"
+                      placeholder="LOCATE"
                       value={smsKeyword}
                       onChange={(e) => setSmsKeyword(e.target.value.toUpperCase())}
                     />
@@ -731,7 +784,122 @@ export function HomeDashboardScreen() {
                         Disable SMS Reply
                       </SecondaryButton>
                     )}
+                    {smsDiag && (!smsDiag.receiveSmsGranted || !smsDiag.sendSmsGranted || !smsDiag.locationGranted) && (
+                      <>
+                        <SecondaryButton
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            try {
+                              window.UmrnAndroidBridge?.requestSmsPermissions?.();
+                              setTimeout(refreshSmsDiagnostics, 1200);
+                            } catch {
+                              // Ignore
+                            }
+                          }}
+                        >
+                          Allow SMS &amp; GPS Permission
+                        </SecondaryButton>
+                        <SecondaryButton
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            try {
+                              window.UmrnAndroidBridge?.openAppSettings?.();
+                            } catch {
+                              // Ignore
+                            }
+                          }}
+                        >
+                          Open App Settings
+                        </SecondaryButton>
+                      </>
+                    )}
+                    {smsDiag && !smsDiag.rcsListenerGranted && (
+                      <SecondaryButton
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          try {
+                            window.UmrnAndroidBridge?.openRcsNotificationSettings?.();
+                          } catch {
+                            // Ignore
+                          }
+                        }}
+                      >
+                        Enable RCS Msg Access
+                      </SecondaryButton>
+                    )}
+                    {smsDiag && smsDiag.trustedPhone && smsDiag.sendSmsGranted && (
+                      <SecondaryButton
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          try {
+                            const statusMsg = window.UmrnAndroidBridge?.testOfflineSmsNow?.();
+                            if (statusMsg) {
+                              setSmsFeedback({ type: 'success', text: statusMsg });
+                            }
+                            setTimeout(refreshSmsDiagnostics, 1500);
+                            setTimeout(refreshSmsDiagnostics, 5000);
+                            setTimeout(refreshSmsDiagnostics, 10000);
+                          } catch {
+                            // Ignore
+                          }
+                        }}
+                      >
+                        Test SMS Reply Now
+                      </SecondaryButton>
+                    )}
                   </div>
+
+                  {smsDiag && (
+                    <div
+                      style={{
+                        fontSize: '0.76rem',
+                        padding: '8px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-surface-subtle)',
+                        border: '1px solid var(--border-subtle)',
+                        color: 'var(--text-secondary)',
+                        display: 'grid',
+                        gap: 4,
+                      }}
+                    >
+                      <div className="umrn-row umrn-wrap" style={{ gap: 6 }}>
+                        <StatusBadge
+                          label={smsDiag.receiveSmsGranted && smsDiag.sendSmsGranted ? 'SMS: Ready' : 'SMS Permission Needed'}
+                          tone={smsDiag.receiveSmsGranted && smsDiag.sendSmsGranted ? 'success' : 'danger'}
+                          showDot={false}
+                        />
+                        <StatusBadge
+                          label={smsDiag.locationGranted ? 'Location: Ready' : 'Location Permission Needed'}
+                          tone={smsDiag.locationGranted ? 'success' : 'danger'}
+                          showDot={false}
+                        />
+                        <StatusBadge
+                          label={smsDiag.rcsListenerGranted ? 'RCS Chat: Ready' : 'RCS Chat: Optional'}
+                          tone={smsDiag.rcsListenerGranted ? 'success' : 'neutral'}
+                          showDot={false}
+                        />
+                        <StatusBadge
+                          label={smsDiag.trustedPhone ? `Synced: ${smsDiag.trustedPhone}` : 'Tap Save to Sync'}
+                          tone={smsDiag.trustedPhone ? 'info' : 'warning'}
+                          showDot={false}
+                        />
+                      </div>
+                      {(!smsDiag.receiveSmsGranted || !smsDiag.sendSmsGranted) && (
+                        <div style={{ color: 'var(--status-warning)', fontWeight: 500 }}>
+                          Android 13/14/15 tip: If SMS permission is blocked/greyed out, tap <strong>Open App Settings → ⋮ (top right) → Allow restricted settings</strong>, then allow <strong>SMS</strong> &amp; <strong>Location (All the time)</strong>.
+                        </div>
+                      )}
+                      {smsDiag.lastStatus && (
+                        <div>
+                          <strong>Last SMS Activity:</strong> {smsDiag.lastStatus}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {smsFeedback.text && (
                     <div
@@ -743,11 +911,15 @@ export function HomeDashboardScreen() {
                         background:
                           smsFeedback.type === 'error'
                             ? 'var(--status-danger-bg)'
-                            : 'var(--status-success-bg)',
+                            : smsFeedback.type === 'warning'
+                              ? 'var(--status-warning-bg)'
+                              : 'var(--status-success-bg)',
                         color:
                           smsFeedback.type === 'error'
                             ? 'var(--status-danger)'
-                            : 'var(--status-success)',
+                            : smsFeedback.type === 'warning'
+                              ? 'var(--status-warning)'
+                              : 'var(--status-success)',
                       }}
                     >
                       {smsFeedback.text}

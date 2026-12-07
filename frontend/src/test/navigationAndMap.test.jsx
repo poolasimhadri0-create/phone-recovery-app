@@ -288,31 +288,108 @@ describe('Navigation & Map States', () => {
       user: { name: 'Tester', phone: '+919390691063' },
     });
 
-    const updateSmsLocateConfig = vi.fn().mockResolvedValue({
-      deviceId: 'UMRN-DEV-SMS1',
-      deviceName: 'OPPO F29',
-      online: true,
-      locationPermitted: true,
-      offlineSmsContactPhone: '+919876543210',
-      offlineSmsKeyword: 'UMRN LOCATE',
-      lastSeen: new Date().toISOString(),
-      lastLocation: null,
+      const updateSmsLocateConfig = vi.fn().mockResolvedValue({
+        deviceId: 'UMRN-DEV-SMS1',
+        deviceName: 'OPPO F29',
+        online: true,
+        locationPermitted: true,
+        offlineSmsContactPhone: '+919876543210',
+        offlineSmsKeyword: 'LOCATE',
+        lastSeen: new Date().toISOString(),
+        lastLocation: null,
+      });
+
+      const devSpy = vi.spyOn(repositories, 'getDeviceRepository').mockReturnValue({
+        listDevices: vi.fn().mockResolvedValue([
+          {
+            deviceId: 'UMRN-DEV-SMS1',
+            deviceName: 'OPPO F29',
+            online: true,
+            locationPermitted: true,
+            offlineSmsContactPhone: null,
+            offlineSmsKeyword: 'LOCATE',
+            lastSeen: new Date().toISOString(),
+            lastLocation: null,
+          },
+        ]),
+        updateSmsLocateConfig,
+      });
+      const authSpy = vi.spyOn(repositories, 'getAuthRepository').mockReturnValue({
+        getRecoveryCodesStatus: vi.fn().mockResolvedValue({ unused_count: 1 }),
+      });
+      const secSpy = vi.spyOn(repositories, 'getSecurityRepository').mockReturnValue({
+        getSecurityEvents: vi.fn().mockResolvedValue([]),
+      });
+
+      try {
+        renderWithRouter('/home');
+        const phoneInput = await screen.findByLabelText(/Trusted Family Phone Number/i);
+        fireEvent.change(phoneInput, { target: { value: '+919876543210' } });
+        const saveBtn = screen.getByRole('button', { name: /Save Trusted Number/i });
+        fireEvent.click(saveBtn);
+
+        await waitFor(() => {
+          expect(updateSmsLocateConfig).toHaveBeenCalledWith('UMRN-DEV-SMS1', {
+            trustedPhone: '+919876543210',
+            keyword: 'LOCATE',
+          });
+        });
+
+        expect(await screen.findByText(/SMS Ready \(\*\*\*3210\)/i)).toBeInTheDocument();
+        expect(screen.getByText(/Offline SMS Locate active!/i)).toBeInTheDocument();
+      } finally {
+      devSpy.mockRestore();
+      authSpy.mockRestore();
+      secSpy.mockRestore();
+      tokenManager.clearSession();
+    }
+  });
+
+  it('surfaces Android SMS permission blocked warning and Open App Settings helper on Dashboard', async () => {
+    tokenManager.setSession({
+      accessToken: 'sms-diag-token',
+      user: { name: 'Tester', phone: '+919390691063' },
     });
+
+    const origBridge = window.UmrnAndroidBridge;
+    const requestSmsPermissions = vi.fn();
+    const testOfflineSmsNow = vi.fn().mockReturnValue('Testing SMS reply to +919876543210...');
+    window.UmrnAndroidBridge = {
+      getEnrolledDeviceId: () => 'UMRN-DEV-SMS2',
+      setSmsLocateConfig: vi.fn(),
+      requestSmsPermissions,
+      openAppSettings: vi.fn(),
+      testOfflineSmsNow,
+      getSmsDiagnosticsJson: () =>
+        JSON.stringify({
+          receiveSmsGranted: false,
+          sendSmsGranted: false,
+          locationGranted: true,
+          trustedPhone: '+919876543210',
+          keyword: 'UMRN LOCATE',
+          lastStatus: 'Blocked: SEND_SMS permission is not granted on this phone.',
+        }),
+    };
 
     const devSpy = vi.spyOn(repositories, 'getDeviceRepository').mockReturnValue({
       listDevices: vi.fn().mockResolvedValue([
         {
-          deviceId: 'UMRN-DEV-SMS1',
-          deviceName: 'OPPO F29',
+          deviceId: 'UMRN-DEV-SMS2',
+          deviceName: 'OPPO CPH2705',
           online: true,
           locationPermitted: true,
-          offlineSmsContactPhone: null,
+          offlineSmsContactPhone: '+919876543210',
           offlineSmsKeyword: 'UMRN LOCATE',
           lastSeen: new Date().toISOString(),
           lastLocation: null,
         },
       ]),
-      updateSmsLocateConfig,
+      updateSmsLocateConfig: vi.fn().mockResolvedValue({
+        deviceId: 'UMRN-DEV-SMS2',
+        deviceName: 'OPPO CPH2705',
+        offlineSmsContactPhone: '+919876543210',
+        offlineSmsKeyword: 'UMRN LOCATE',
+      }),
     });
     const authSpy = vi.spyOn(repositories, 'getAuthRepository').mockReturnValue({
       getRecoveryCodesStatus: vi.fn().mockResolvedValue({ unused_count: 1 }),
@@ -323,21 +400,15 @@ describe('Navigation & Map States', () => {
 
     try {
       renderWithRouter('/home');
-      const phoneInput = await screen.findByLabelText(/Trusted Family Phone Number/i);
-      fireEvent.change(phoneInput, { target: { value: '+919876543210' } });
-      const saveBtn = screen.getByRole('button', { name: /Save Trusted Number/i });
-      fireEvent.click(saveBtn);
-
+      expect(await screen.findByText(/SMS Permission Needed/i)).toBeInTheDocument();
+      expect(screen.getByText(/Blocked: SEND_SMS permission is not granted/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Open App Settings/i })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Save Trusted Number/i }));
       await waitFor(() => {
-        expect(updateSmsLocateConfig).toHaveBeenCalledWith('UMRN-DEV-SMS1', {
-          trustedPhone: '+919876543210',
-          keyword: 'UMRN LOCATE',
-        });
+        expect(requestSmsPermissions).toHaveBeenCalled();
       });
-
-      expect(await screen.findByText(/SMS Ready \(\*\*\*3210\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/Offline SMS Locate active!/i)).toBeInTheDocument();
     } finally {
+      window.UmrnAndroidBridge = origBridge;
       devSpy.mockRestore();
       authSpy.mockRestore();
       secSpy.mockRestore();

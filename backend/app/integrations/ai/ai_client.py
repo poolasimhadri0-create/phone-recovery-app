@@ -144,7 +144,7 @@ def build_deterministic_fallback(
     acc = context_summary.get("accuracy_meters")
     ble = context_summary.get("ble_sighting")
     sms_ok = context_summary.get("offline_sms_configured", False)
-    sms_kw = context_summary.get("offline_sms_keyword") or "UMRN LOCATE"
+    sms_kw = context_summary.get("offline_sms_keyword") or "LOCATE"
     tenglish = _prefers_tenglish(user_message)
 
     has_coords = isinstance(lat, (int, float)) and isinstance(lng, (int, float))
