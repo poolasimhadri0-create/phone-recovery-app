@@ -1,5 +1,7 @@
+import asyncio
 import re
 from typing import Optional
+import weakref
 
 import httpx
 
@@ -10,6 +12,24 @@ from app.integrations.ai.general_agent_tools import (
     try_live_knowledge_lookup,
     try_safe_math,
 )
+
+_LOOP_HTTP_CLIENTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _get_shared_async_client(timeout_seconds: float) -> httpx.AsyncClient:
+    """Reuse a persistent HTTP keep-alive client per event loop to avoid TLS handshakes."""
+    try:
+        loop = asyncio.get_running_loop()
+        client = _LOOP_HTTP_CLIENTS.get(loop)
+        if client is None or client.is_closed:
+            client = httpx.AsyncClient(
+                timeout=timeout_seconds,
+                limits=httpx.Limits(max_keepalive_connections=16, max_connections=32),
+            )
+            _LOOP_HTTP_CLIENTS[loop] = client
+        return client
+    except RuntimeError:
+        return httpx.AsyncClient(timeout=timeout_seconds)
 
 logger = get_logger("umrn.integrations.ai")
 
@@ -424,6 +444,15 @@ class AIAssistantClient:
         if action_result or movement_story:
             recovery_query = True
 
+        # Instant zero-latency fast path for simple greetings & exact math
+        if not recovery_query:
+            friendly = _build_friendly_chat_reply(safe_message, context_summary.get("device_name"))
+            if friendly is not None:
+                return friendly, "umrn-instant-chat", False
+            math_ans = try_safe_math(safe_message)
+            if math_ans is not None:
+                return math_ans, "umrn-instant-math", False
+
         providers: list[tuple[str, str, str]] = []
         if settings.ai_api_key:
             providers.append((settings.ai_api_base_url, settings.ai_api_key, settings.ai_model))
@@ -468,33 +497,39 @@ class AIAssistantClient:
                 }
                 messages.append({"role": "system", "content": f"Authorized device context: {minimized_context}"})
 
-            for turn in history[-10:]:
+            for turn in history[-6:]:
                 messages.append({"role": turn["role"], "content": sanitize_user_prompt(turn["content"])})
             messages.append({"role": "user", "content": safe_message})
 
+            client = _get_shared_async_client(settings.ai_timeout_seconds)
             for base_url, api_key, model_name in providers:
                 try:
-                    async with httpx.AsyncClient(timeout=settings.ai_timeout_seconds) as client:
-                        resp = await client.post(
-                            f"{base_url.rstrip('/')}/chat/completions",
-                            headers={
-                                "Authorization": f"Bearer {api_key}",
-                                "Content-Type": "application/json",
-                            },
-                            json={
-                                "model": model_name,
-                                "messages": messages,
-                                "max_tokens": 900 if voice_mode else settings.ai_max_output_tokens,
-                                "temperature": 0.65 if not recovery_query else (0.4 if voice_mode else 0.25),
-                            },
-                        )
-                        if resp.status_code == 429:
-                            quota_exhausted = True
-                        resp.raise_for_status()
-                        data = resp.json()
-                        raw_reply = data["choices"][0]["message"]["content"]
-                        validated = validate_ai_output(raw_reply, context_summary.get("device_id"))
-                        return validated, model_name, False
+                    req_body = {
+                        "model": model_name,
+                        "messages": messages,
+                        "max_tokens": 600 if voice_mode else settings.ai_max_output_tokens,
+                        "temperature": 0.6 if not recovery_query else (0.35 if voice_mode else 0.25),
+                    }
+                    is_gemini = "generativelanguage.googleapis.com" in base_url or "gemini" in model_name.lower()
+                    if is_gemini:
+                        req_body["reasoning_effort"] = "minimal"
+
+                    endpoint = f"{base_url.rstrip('/')}/chat/completions"
+                    hdrs = {
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    }
+                    resp = await client.post(endpoint, headers=hdrs, json=req_body)
+                    if resp.status_code == 400 and "reasoning_effort" in req_body:
+                        req_body.pop("reasoning_effort", None)
+                        resp = await client.post(endpoint, headers=hdrs, json=req_body)
+                    if resp.status_code == 429:
+                        quota_exhausted = True
+                    resp.raise_for_status()
+                    data = resp.json()
+                    raw_reply = data["choices"][0]["message"]["content"]
+                    validated = validate_ai_output(raw_reply, context_summary.get("device_id"))
+                    return validated, model_name, False
                 except Exception as exc:
                     logger.warning("AI provider %s failed (%s); trying next/fallback.", model_name, type(exc).__name__)
 

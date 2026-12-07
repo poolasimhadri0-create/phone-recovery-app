@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import re
 from typing import Optional
@@ -49,6 +50,18 @@ def clean_text_for_speech(text: str) -> str:
     return cleaned[:900]
 
 
+_SPEECH_CACHE: dict[tuple[str, str], str] = {}
+
+
+async def _run_edge_tts_stream(speech_text: str, voice: str) -> bytes:
+    communicate = edge_tts.Communicate(speech_text, voice, rate="+6%")
+    audio_bytes = bytearray()
+    async for chunk in communicate.stream():
+        if chunk.get("type") == "audio" and chunk.get("data"):
+            audio_bytes.extend(chunk["data"])
+    return bytes(audio_bytes)
+
+
 async def synthesize_speech_base64(
     text: str,
     voice_pref: str = "auto",
@@ -59,15 +72,18 @@ async def synthesize_speech_base64(
         return None, "none"
 
     voice = select_neural_voice(speech_text, voice_pref)
+    cache_key = (voice, speech_text)
+    if cache_key in _SPEECH_CACHE:
+        return _SPEECH_CACHE[cache_key], voice
+
     try:
-        communicate = edge_tts.Communicate(speech_text, voice)
-        audio_bytes = bytearray()
-        async for chunk in communicate.stream():
-            if chunk.get("type") == "audio" and chunk.get("data"):
-                audio_bytes.extend(chunk["data"])
-        if not audio_bytes:
+        raw_bytes = await asyncio.wait_for(_run_edge_tts_stream(speech_text, voice), timeout=4.5)
+        if not raw_bytes:
             return None, voice
-        return base64.b64encode(bytes(audio_bytes)).decode("ascii"), voice
+        b64 = base64.b64encode(raw_bytes).decode("ascii")
+        if len(speech_text) <= 220 and len(_SPEECH_CACHE) < 32:
+            _SPEECH_CACHE[cache_key] = b64
+        return b64, voice
     except Exception as exc:
         logger.warning("Neural TTS synthesis failed (%s); client can use device TTS.", type(exc).__name__)
         return None, voice
