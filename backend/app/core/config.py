@@ -104,8 +104,8 @@ class Settings(BaseSettings):
     cloudwatch_log_group: str = "/umrn/backend"
 
     # Android App Release Metadata
-    android_latest_version_code: int = 5
-    android_latest_version_name: str = "1.0.5"
+    android_latest_version_code: int = 6
+    android_latest_version_name: str = "1.0.6"
     android_apk_url: str = "https://mobile-recovery.13.236.98.100.sslip.io/apk"
     android_direct_release_apk_url: str = (
         "https://github.com/poolasimhadri0-create/phone-recovery-app/releases/download/latest/mobile-recovery.apk"

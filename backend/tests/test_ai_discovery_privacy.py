@@ -243,8 +243,8 @@ def test_app_version_metadata_endpoint(client):
     resp = client.get("/api/v1/app/version")
     assert resp.status_code == 200
     data = resp.json()
-    assert data["latest_version_code"] >= 5
-    assert data["latest_version_name"] == "1.0.5"
+    assert data["latest_version_code"] >= 6
+    assert data["latest_version_name"] == "1.0.6"
     assert data["apk_url"].endswith("/apk")
     assert "direct_release_apk_url" in data
     assert data["force_update"] is False

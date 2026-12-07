@@ -21,10 +21,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.core.content.FileProvider
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -406,106 +402,22 @@ class MainActivity : ComponentActivity() {
             if (parsed == null || !parsed.scheme.equals("https", ignoreCase = true) || !hostAllowed) {
                 return "Invalid update URL."
             }
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
-                runOnUiThread {
-                    runCatching {
-                        startActivity(
-                            Intent(
-                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                                Uri.parse("package:$packageName")
-                            ).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                        )
-                    }
-                }
-                val msg = "Allow 'Install unknown apps' for Mobile Recovery, then tap Update again."
-                notifyWebUpdateStatus("permission_required", msg)
-                return msg
-            }
-
-            notifyWebUpdateStatus("downloading", "Downloading latest Mobile Recovery APK...")
-            lifecycleScope.launch(Dispatchers.IO) {
-                val installResult = runCatching {
-                    val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
-                    val tempFile = File(updatesDir, "Mobile-Recovery-update.apk.part")
-                    val finalFile = File(updatesDir, "Mobile-Recovery-update.apk")
-                    if (tempFile.exists()) tempFile.delete()
-
-                    var currentUrl = targetUrl
-                    var conn: HttpURLConnection? = null
-                    var redirects = 0
-                    while (redirects < 6) {
-                        val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 15_000
-                            readTimeout = 45_000
-                            instanceFollowRedirects = false
-                            setRequestProperty("User-Agent", "UMRNAndroidApp/${BuildConfig.VERSION_NAME}")
+            runOnUiThread {
+                runCatching {
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW, parsed).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        val code = c.responseCode
-                        if (code in 300..399) {
-                            val loc = c.getHeaderField("Location")
-                            c.disconnect()
-                            if (loc.isNullOrBlank()) error("Empty redirect location")
-                            currentUrl = loc
-                            redirects++
-                            continue
-                        }
-                        conn = c
-                        break
-                    }
-                    val activeConn = conn ?: error("Too many redirects")
-                    if (activeConn.responseCode !in 200..299) {
-                        error("HTTP ${activeConn.responseCode}")
-                    }
-                    activeConn.inputStream.use { input ->
-                        tempFile.outputStream().use { output ->
-                            input.copyTo(output)
-                        }
-                    }
-                    activeConn.disconnect()
-                    if (tempFile.length() < 1_000_000L) {
-                        error("Downloaded APK looks incomplete (${tempFile.length()} bytes).")
-                    }
-                    if (finalFile.exists()) finalFile.delete()
-                    if (!tempFile.renameTo(finalFile)) {
-                        tempFile.copyTo(finalFile, overwrite = true)
-                        tempFile.delete()
-                    }
-                    finalFile
-                }
-
-                installResult.onSuccess { apkFile ->
-                    runOnUiThread {
-                        runCatching {
-                            val apkUri = FileProvider.getUriForFile(
-                                this@MainActivity,
-                                "${packageName}.fileprovider",
-                                apkFile
-                            )
-                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            startActivity(installIntent)
-                            notifyWebUpdateStatus(
-                                "installer_opened",
-                                "Installer opened — tap Update/Install to finish updating."
-                            )
-                        }.onFailure { err ->
-                            notifyWebUpdateStatus("error", "Could not open installer: ${err.message ?: "error"}")
-                        }
-                    }
-                }.onFailure { err ->
-                    notifyWebUpdateStatus(
-                        "error",
-                        "Download failed (${err.message ?: "network error"}). Try Chrome download."
                     )
+                    notifyWebUpdateStatus(
+                        "installer_opened",
+                        "Opened update download in browser — tap the downloaded APK to install."
+                    )
+                }.onFailure { err ->
+                    notifyWebUpdateStatus("error", "Could not open browser: ${err.message ?: "error"}")
                 }
             }
-            return "Downloading latest Mobile Recovery APK..."
+            return "Opening update download in browser..."
         }
 
         @JavascriptInterface
