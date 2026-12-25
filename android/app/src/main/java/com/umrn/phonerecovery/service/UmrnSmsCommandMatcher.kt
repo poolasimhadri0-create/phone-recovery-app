@@ -35,6 +35,7 @@ object UmrnSmsCommandMatcher {
         if (cleanBody.isEmpty()) return false
         if (cleanKeyword.length >= 3) {
             if (cleanBody == cleanKeyword || cleanBody.startsWith("$cleanKeyword ")) return true
+            if (Regex("\\b${Regex.escape(cleanKeyword)}\\b").containsMatchIn(cleanBody)) return true
             val noSpaceKeyword = cleanKeyword.replace(" ", "")
             val noSpaceBody = cleanBody.replace(" ", "")
             if (noSpaceBody == noSpaceKeyword) return true
@@ -51,11 +52,25 @@ object UmrnSmsCommandMatcher {
     }
 
     fun formatSmsLocationReply(lat: Double, lng: Double, accuracyMeters: Float?): String {
+        return formatSmsLocationReply(lat, lng, accuracyMeters, ageMinutes = null)
+    }
+
+    fun formatSmsLocationReply(
+        lat: Double,
+        lng: Double,
+        accuracyMeters: Float?,
+        ageMinutes: Long?
+    ): String {
         val base = String.format(Locale.US, "UMRN Location: https://maps.google.com/?q=%.6f,%.6f", lat, lng)
-        return if (accuracyMeters != null && accuracyMeters > 0f) {
+        val withAcc = if (accuracyMeters != null && accuracyMeters > 0f) {
             "$base (Acc ${accuracyMeters.toInt()}m)"
         } else {
             base
+        }
+        return if (ageMinutes != null && ageMinutes >= 2L) {
+            "$withAcc [Cached ${ageMinutes}m ago]"
+        } else {
+            withAcc
         }
     }
 }

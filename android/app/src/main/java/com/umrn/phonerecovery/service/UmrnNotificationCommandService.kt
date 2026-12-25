@@ -66,14 +66,24 @@ class UmrnNotificationCommandService : NotificationListenerService() {
         val replyPair = findInlineReplyAction(notification)
 
         scope.launch {
-            val loc = withTimeoutOrNull(14_000L) {
-                LocationCaptureHelper.getQuickCoordinates(applicationContext, preferFresh = true)
+            val loc = withTimeoutOrNull(20_000L) {
+                LocationCaptureHelper.getQuickCoordinates(
+                    context = applicationContext,
+                    preferFresh = true,
+                    freshTimeoutMs = 18_000L
+                )
             }
             val replyText = if (loc != null) {
+                val ageMinutes = if (loc.time > 0L) {
+                    ((System.currentTimeMillis() - loc.time).coerceAtLeast(0L)) / 60_000L
+                } else {
+                    null
+                }
                 UmrnSmsCommandMatcher.formatSmsLocationReply(
                     lat = loc.latitude,
                     lng = loc.longitude,
-                    accuracyMeters = if (loc.hasAccuracy()) loc.accuracy else null
+                    accuracyMeters = if (loc.hasAccuracy()) loc.accuracy else null,
+                    ageMinutes = ageMinutes
                 )
             } else {
                 "UMRN Alert: Phone reachable, waiting for GPS fix. Turn Location ON in phone settings."

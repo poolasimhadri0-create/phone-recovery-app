@@ -80,10 +80,26 @@ class UmrnSmsCommandMatcherTest {
     }
 
     @Test
+    fun `matches custom keyword inside short sentence`() {
+        assertTrue(
+            UmrnSmsCommandMatcher.matchesCommand(
+                sender = "+919876543210",
+                body = "Hey PIN123 please",
+                trustedPhone = "9876543210",
+                keyword = "PIN123"
+            )
+        )
+    }
+
+    @Test
     fun `formats google maps sms link with us decimal precision`() {
         assertEquals(
             "UMRN Location: https://maps.google.com/?q=17.443500,78.377200 (Acc 12m)",
             UmrnSmsCommandMatcher.formatSmsLocationReply(17.4435, 78.3772, 12.4f)
+        )
+        assertEquals(
+            "UMRN Location: https://maps.google.com/?q=17.443500,78.377200 (Acc 12m) [Cached 5m ago]",
+            UmrnSmsCommandMatcher.formatSmsLocationReply(17.4435, 78.3772, 12.4f, ageMinutes = 5L)
         )
     }
 }

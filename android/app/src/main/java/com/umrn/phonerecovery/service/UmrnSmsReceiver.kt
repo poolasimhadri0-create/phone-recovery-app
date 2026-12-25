@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Telephony
@@ -72,12 +74,26 @@ class UmrnSmsReceiver : BroadcastReceiver() {
         }
 
         val subId = extractSubscriptionId(intent)
-        val pendingResult = goAsync()
         val appCtx = context.applicationContext
+        app.sessionStore.setLastSmsStatus("Locate SMS received from $matchingSender, acquiring GPS...")
+
+        val startedForeground = if (LocationCaptureHelper.hasLocationPermission(appCtx)) {
+            runCatching {
+                UmrnLocationForegroundService.startForSmsReply(appCtx, matchingSender, subId)
+                true
+            }.getOrDefault(false)
+        } else {
+            false
+        }
+        if (startedForeground) {
+            return
+        }
+
+        val pendingResult = goAsync()
         val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
         val wakeLock = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "umrn:sms_locate")?.apply {
             setReferenceCounted(false)
-            runCatching { acquire(25_000L) }
+            runCatching { acquire(28_000L) }
         }
 
         CoroutineScope(Dispatchers.IO).launch {
@@ -93,10 +109,10 @@ class UmrnSmsReceiver : BroadcastReceiver() {
     private fun extractSubscriptionId(intent: Intent): Int {
         val extras = intent.extras ?: return -1
         for (key in listOf("android.telephony.extra.SUBSCRIPTION_INDEX", "subscription")) {
-            val value = extras.getInt(key, -1)
-            if (value >= 0) {
-                return value
-            }
+            val intVal = extras.getInt(key, -1)
+            if (intVal >= 0) return intVal
+            val longVal = extras.getLong(key, -1L)
+            if (longVal >= 0L && longVal <= Int.MAX_VALUE) return longVal.toInt()
         }
         return -1
     }
@@ -142,7 +158,7 @@ class UmrnSmsReceiver : BroadcastReceiver() {
                 ?: return false to "NO_SMS_MANAGER"
 
             val sentAction = "com.umrn.phonerecovery.SMS_SENT_${UUID.randomUUID()}"
-            val resultCode: Int? = withTimeoutOrNull(9_000L) {
+            val resultCode: Int? = withTimeoutOrNull(15_000L) {
                 suspendCancellableCoroutine<Int> { cont ->
                     val receiver = object : BroadcastReceiver() {
                         override fun onReceive(c: Context?, i: Intent?) {
@@ -176,12 +192,24 @@ class UmrnSmsReceiver : BroadcastReceiver() {
                         val parts = smsManager.divideMessage(message)
                         if (parts.size > 1) {
                             val sentIntents = ArrayList<PendingIntent>(parts.size)
-                            parts.forEach { _ -> sentIntents.add(sentPi) }
+                            parts.forEachIndexed { idx, _ ->
+                                val partPi = if (idx == parts.lastIndex) {
+                                    sentPi
+                                } else {
+                                    PendingIntent.getBroadcast(
+                                        appCtx,
+                                        UUID.randomUUID().hashCode(),
+                                        Intent("${sentAction}_PART_$idx").setPackage(appCtx.packageName),
+                                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                                    )
+                                }
+                                sentIntents.add(partPi)
+                            }
                             smsManager.sendMultipartTextMessage(destination, null, parts, sentIntents, null)
                         } else {
                             smsManager.sendTextMessage(destination, null, message, sentPi, null)
                         }
-                    }.onFailure { err ->
+                    }.onFailure { _ ->
                         runCatching { appCtx.unregisterReceiver(receiver) }
                         if (cont.isActive) cont.resume(-998)
                     }
@@ -197,6 +225,28 @@ class UmrnSmsReceiver : BroadcastReceiver() {
             }
         }
 
+        private fun isNetworkAvailable(context: Context): Boolean {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            val active = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(active) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        }
+
+        private fun buildSubscriptionCandidates(primarySubId: Int): List<Int> {
+            val ordered = LinkedHashSet<Int>()
+            if (primarySubId >= 0) ordered.add(primarySubId)
+            val defaults = listOf(
+                runCatching { SubscriptionManager.getDefaultSmsSubscriptionId() }.getOrDefault(-1),
+                runCatching { SubscriptionManager.getDefaultSubscriptionId() }.getOrDefault(-1),
+                runCatching { SubscriptionManager.getDefaultVoiceSubscriptionId() }.getOrDefault(-1),
+                runCatching { SubscriptionManager.getDefaultDataSubscriptionId() }.getOrDefault(-1)
+            )
+            defaults.filter { it >= 0 && it != SubscriptionManager.INVALID_SUBSCRIPTION_ID }
+                .forEach { ordered.add(it) }
+            if (ordered.isEmpty()) ordered.add(-1)
+            return ordered.toList()
+        }
+
         suspend fun executeSmsLocationReply(context: Context, destination: String, subId: Int = -1): String {
             val appCtx = context.applicationContext
             val app = appCtx as? UmrnApplication ?: return "App context unavailable"
@@ -207,29 +257,37 @@ class UmrnSmsReceiver : BroadcastReceiver() {
                 return msg
             }
 
-            val loc = withTimeoutOrNull(14_000L) {
-                LocationCaptureHelper.getQuickCoordinates(appCtx, preferFresh = true)
+            val loc = withTimeoutOrNull(20_000L) {
+                LocationCaptureHelper.getQuickCoordinates(
+                    context = appCtx,
+                    preferFresh = true,
+                    freshTimeoutMs = 18_000L
+                )
             }
             val replyText = if (loc != null) {
+                val ageMinutes = if (loc.time > 0L) {
+                    ((System.currentTimeMillis() - loc.time).coerceAtLeast(0L)) / 60_000L
+                } else {
+                    null
+                }
                 UmrnSmsCommandMatcher.formatSmsLocationReply(
                     lat = loc.latitude,
                     lng = loc.longitude,
-                    accuracyMeters = if (loc.hasAccuracy()) loc.accuracy else null
+                    accuracyMeters = if (loc.hasAccuracy()) loc.accuracy else null,
+                    ageMinutes = ageMinutes
                 )
             } else {
                 "UMRN Alert: Phone is reachable on SIM network, waiting for GPS fix. Turn Location ON in phone settings."
             }
 
-            var (ok, detail) = sendSmsAndAwaitResult(appCtx, destination, replyText, subId)
-            if (!ok) {
-                val defaultSub = SubscriptionManager.getDefaultSmsSubscriptionId()
-                if (subId >= 0 && defaultSub != SubscriptionManager.INVALID_SUBSCRIPTION_ID && defaultSub != subId) {
-                    val retry = sendSmsAndAwaitResult(appCtx, destination, replyText, defaultSub)
-                    if (retry.first) {
-                        ok = true
-                        detail = "${retry.second} (fallback SIM)"
-                    }
-                }
+            val candidates = buildSubscriptionCandidates(subId)
+            var ok = false
+            var detail = "NO_SIM_CANDIDATES"
+            for ((index, candidateSub) in candidates.withIndex()) {
+                val attempt = sendSmsAndAwaitResult(appCtx, destination, replyText, candidateSub)
+                ok = attempt.first
+                detail = if (index == 0) attempt.second else "${attempt.second} (fallback SIM)"
+                if (ok) break
             }
 
             val statusSummary = if (ok && loc != null) {
@@ -241,15 +299,17 @@ class UmrnSmsReceiver : BroadcastReceiver() {
             }
             app.sessionStore.setLastSmsStatus(statusSummary)
 
-            runCatching {
-                withTimeoutOrNull(4_000L) {
-                    LocationCaptureHelper.captureAndUploadSignedLocation(
-                        context = appCtx,
-                        sessionStore = app.sessionStore,
-                        apiService = app.apiService,
-                        reason = "OFFLINE_SMS_LOCATE",
-                        preferFastLastKnown = true
-                    )
+            if (isNetworkAvailable(appCtx)) {
+                runCatching {
+                    withTimeoutOrNull(4_000L) {
+                        LocationCaptureHelper.captureAndUploadSignedLocation(
+                            context = appCtx,
+                            sessionStore = app.sessionStore,
+                            apiService = app.apiService,
+                            reason = "OFFLINE_SMS_LOCATE",
+                            preferFastLastKnown = true
+                        )
+                    }
                 }
             }
             return statusSummary

@@ -241,6 +241,10 @@ class MainActivity : ComponentActivity() {
                 }
                 if (needed.isNotEmpty()) {
                     foregroundPermLauncher.launch(needed.toTypedArray())
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    backgroundPermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                 }
             }
         }
@@ -617,12 +621,10 @@ class MainActivity : ComponentActivity() {
                     if (!dev.bleBeaconId.isNullOrBlank()) {
                         app.sessionStore.saveBleBeaconId(dev.bleBeaconId)
                     }
-                    if (!dev.offlineSmsContactPhone.isNullOrBlank() || app.sessionStore.getSmsTrustedPhone() == null) {
-                        app.sessionStore.saveSmsLocateConfig(
-                            dev.offlineSmsContactPhone,
-                            dev.offlineSmsKeyword
-                        )
-                    }
+                    app.sessionStore.saveSmsLocateConfig(
+                        dev.offlineSmsContactPhone,
+                        dev.offlineSmsKeyword
+                    )
                 }
             }
         }

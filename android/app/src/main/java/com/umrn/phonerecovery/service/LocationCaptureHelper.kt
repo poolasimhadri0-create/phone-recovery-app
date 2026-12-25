@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationServices
@@ -16,6 +17,9 @@ import com.umrn.phonerecovery.core.crypto.DeviceKeyManager
 import com.umrn.phonerecovery.core.network.UmrnApiService
 import com.umrn.phonerecovery.core.storage.SessionStore
 import com.umrn.phonerecovery.data.model.LocationIngestRequest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
@@ -49,93 +53,137 @@ object LocationCaptureHelper {
     }
 
     @Suppress("MissingPermission")
-    suspend fun getQuickCoordinates(context: Context, preferFresh: Boolean = false): Location? {
+    private suspend fun getFreshGpsFixParallel(context: Context, timeoutMs: Long): Location? {
+        val fusedClient = LocationServices.getFusedLocationProviderClient(context)
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+
+        return withTimeoutOrNull(timeoutMs) {
+            coroutineScope {
+                val winner = CompletableDeferred<Location?>()
+
+                val fusedJob = launch {
+                    val loc = runCatching {
+                        suspendCancellableCoroutine<Location?> { cont ->
+                            val cts = CancellationTokenSource()
+                            cont.invokeOnCancellation { cts.cancel() }
+                            fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
+                                .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+                                .addOnFailureListener { if (cont.isActive) cont.resume(null) }
+                        }
+                    }.getOrNull()
+                    if (loc != null) winner.complete(loc)
+                }
+
+                val gpsJob = launch {
+                    val gpsEnabled = lm != null && runCatching {
+                        lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                    }.getOrDefault(false)
+                    if (!gpsEnabled || lm == null) return@launch
+
+                    val loc = runCatching {
+                        suspendCancellableCoroutine<Location?> { cont ->
+                            val listener = object : LocationListener {
+                                override fun onLocationChanged(location: Location) {
+                                    runCatching { lm.removeUpdates(this) }
+                                    if (cont.isActive) cont.resume(location)
+                                }
+
+                                @Deprecated("Deprecated in Java")
+                                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                                override fun onProviderEnabled(provider: String) {}
+                                override fun onProviderDisabled(provider: String) {}
+                            }
+                            cont.invokeOnCancellation { runCatching { lm.removeUpdates(listener) } }
+                            runCatching {
+                                lm.requestLocationUpdates(
+                                    LocationManager.GPS_PROVIDER,
+                                    0L,
+                                    0f,
+                                    listener,
+                                    Looper.getMainLooper()
+                                )
+                            }.onFailure {
+                                if (cont.isActive) cont.resume(null)
+                            }
+                        }
+                    }.getOrNull()
+                    if (loc != null) winner.complete(loc)
+                }
+
+                val watcherJob = launch {
+                    fusedJob.join()
+                    gpsJob.join()
+                    if (!winner.isCompleted) winner.complete(null)
+                }
+
+                val result = winner.await()
+                fusedJob.cancel()
+                gpsJob.cancel()
+                watcherJob.cancel()
+                result
+            }
+        }
+    }
+
+    @Suppress("MissingPermission")
+    suspend fun getQuickCoordinates(
+        context: Context,
+        preferFresh: Boolean = false,
+        freshTimeoutMs: Long = 18_000L
+    ): Location? {
         val storeFallback = (context.applicationContext as? UmrnApplication)?.sessionStore?.getLastKnownLocation()
         if (!hasLocationPermission(context)) return storeFallback
-        val fusedClient = LocationServices.getFusedLocationProviderClient(context)
+
         if (preferFresh) {
-            val fresh = withTimeoutOrNull(8_000L) {
-                suspendCancellableCoroutine<Location?> { cont ->
-                    val cts = CancellationTokenSource()
-                    cont.invokeOnCancellation { cts.cancel() }
-                    fusedClient.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token)
-                        .addOnSuccessListener { cont.resume(it) }
-                        .addOnFailureListener { cont.resume(null) }
-                }
-            }
+            val fresh = getFreshGpsFixParallel(context, freshTimeoutMs)
             if (fresh != null) {
                 persistLocationLocally(context, fresh)
                 return fresh
             }
         }
 
-        val cached: Location? = withTimeoutOrNull(2_000L) {
+        val fusedClient = LocationServices.getFusedLocationProviderClient(context)
+        val fusedCached: Location? = withTimeoutOrNull(2_000L) {
             suspendCancellableCoroutine<Location?> { cont ->
                 fusedClient.lastLocation
-                    .addOnSuccessListener { cont.resume(it) }
-                    .addOnFailureListener { cont.resume(null) }
+                    .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+                    .addOnFailureListener { if (cont.isActive) cont.resume(null) }
             }
         }
-        if (cached != null) {
-            persistLocationLocally(context, cached)
-            return cached
-        }
 
-        // Offline hardware GPS fallback via Android LocationManager (works even with Data & Wi-Fi OFF)
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-        if (lm != null) {
-            val providers = listOf(
+        val lmCached = if (lm != null) {
+            listOf(
                 LocationManager.GPS_PROVIDER,
                 LocationManager.NETWORK_PROVIDER,
                 LocationManager.PASSIVE_PROVIDER
             )
-            val bestLast = providers
                 .mapNotNull { provider -> runCatching { lm.getLastKnownLocation(provider) }.getOrNull() }
                 .maxByOrNull { it.time }
-
-            if (preferFresh && runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
-                val gpsFix = withTimeoutOrNull(5_000L) {
-                    suspendCancellableCoroutine<Location?> { cont ->
-                        val listener = object : LocationListener {
-                            override fun onLocationChanged(location: Location) {
-                                runCatching { lm.removeUpdates(this) }
-                                if (cont.isActive) cont.resume(location)
-                            }
-                        }
-                        cont.invokeOnCancellation { runCatching { lm.removeUpdates(listener) } }
-                        runCatching {
-                            @Suppress("DEPRECATION")
-                            lm.requestSingleUpdate(LocationManager.GPS_PROVIDER, listener, Looper.getMainLooper())
-                        }.onFailure {
-                            if (cont.isActive) cont.resume(null)
-                        }
-                    }
-                }
-                if (gpsFix != null) {
-                    persistLocationLocally(context, gpsFix)
-                    return gpsFix
-                }
-            }
-            if (bestLast != null) {
-                persistLocationLocally(context, bestLast)
-                return bestLast
-            }
+        } else {
+            null
         }
 
-        val balanced = withTimeoutOrNull(2_500L) {
+        val freshestCached = listOfNotNull(fusedCached, lmCached, storeFallback).maxByOrNull { it.time }
+        if (freshestCached != null) {
+            persistLocationLocally(context, freshestCached)
+            return freshestCached
+        }
+
+        val balanced = withTimeoutOrNull(3_000L) {
             suspendCancellableCoroutine<Location?> { cont ->
                 val cts = CancellationTokenSource()
                 cont.invokeOnCancellation { cts.cancel() }
                 fusedClient.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cts.token)
-                    .addOnSuccessListener { cont.resume(it) }
-                    .addOnFailureListener { cont.resume(null) }
+                    .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
+                    .addOnFailureListener { if (cont.isActive) cont.resume(null) }
             }
         }
         if (balanced != null) {
             persistLocationLocally(context, balanced)
             return balanced
         }
-        return storeFallback
+        return null
     }
 
     @Suppress("MissingPermission")

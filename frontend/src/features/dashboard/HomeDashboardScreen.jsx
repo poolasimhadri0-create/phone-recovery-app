@@ -784,7 +784,7 @@ export function HomeDashboardScreen() {
                         Disable SMS Reply
                       </SecondaryButton>
                     )}
-                    {smsDiag && (!smsDiag.receiveSmsGranted || !smsDiag.sendSmsGranted || !smsDiag.locationGranted) && (
+                    {smsDiag && (!smsDiag.receiveSmsGranted || !smsDiag.sendSmsGranted || !smsDiag.locationGranted || smsDiag.backgroundLocationGranted === false) && (
                       <>
                         <SecondaryButton
                           type="button"
